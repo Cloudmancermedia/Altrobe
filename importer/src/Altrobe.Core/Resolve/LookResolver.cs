@@ -14,6 +14,8 @@
 // - Choices are filtered by ChrCustomizationReq for a fresh non-Death-Knight character.
 // - Every element of a choice counts, not only the last one read.
 // - Ears default to 702, not 701 (701 renders the Orc without ears).
+// - Groups 16, 36, 37 and 39 (retail's nose ring, necklace, headdress and flower) stay hidden unless
+// a choice turns them on: the HD meshes keep them, but most Forever models have no option for them.
 // - An SD option takes the HD model's default choice when option and choice names match.
 // - Choices outside character creation are dropped wherever an option has regular ones.
 
@@ -208,7 +210,8 @@ public sealed class LookResolver
         var active = picks.Where(p => p.choice != null).Select(p => (optionId: p.option.Int("ID"), choice: p.choice!)).ToList();
         var activeIds = active.Select(a => a.choice.Int("ID")).ToHashSet();
 
-        // 2. Geosets. Reset rule from wow.export: 0, every xx01, every 32xx, minus groups 17 and 35.
+        // 2. Geosets. Reset rule from wow.export: 0, every xx01, every 32xx, minus groups 16, 17, 35,
+        // 36, 37 and 39.
         // With nothing equipped, the xx01 rule is also the bare state for equipment groups.
         // Insertion-ordered like looks.ts's Set, so notes list geosets in the same order.
         var show = new List<int>();
@@ -219,7 +222,7 @@ public sealed class LookResolver
             // earless stub; on the Night Elf every 701-705 is a full ear and the Ears choice picks one.
             // Helmets hide the whole group when their HelmetGeosetData lists group 7.
             var isDefault = id == 0 || (s.EndsWith("01") && !s.StartsWith('7')) || s.StartsWith("32") || id == 702;
-            var hidden = s.StartsWith("17") || s.StartsWith("35");
+            var hidden = s.StartsWith("16") || s.StartsWith("17") || s.StartsWith("35") || s.StartsWith("36") || s.StartsWith("37") || s.StartsWith("39");
             if (isDefault && !hidden && !show.Contains(id)) show.Add(id);
         }
         // Per active option: every geoset any choice of the option names is turned off, and so is every

@@ -183,6 +183,24 @@ public class LookResolverTests
     }
 
     [Fact]
+    public void RetailAccessoriesShowOnlyWhenAChoiceTurnsThemOn()
+    {
+        // The HD meshes keep retail's nose ring (16xx), necklace (36xx), headdress (37xx) and flower
+        // (39xx), which no option on most Forever models names (issue #64): they stay hidden.
+        var mesh = HdMesh.Concat([1601, 1602, 3601, 3602, 3701, 3702, 3901]).ToArray();
+        var bare = new LookResolver(Tables()).Resolve(Orc, Male, Warrior, ModelSet.Hd, _ => mesh)!;
+        Assert.DoesNotContain(bare.Geosets, g => g / 100 is 16 or 36 or 37 or 39);
+
+        // A choice that names one still shows it.
+        var t = Tables();
+        Option(t, 60, "Headdress", HdModel, order: 6);
+        Choice(t, 600, 60, order: 0);
+        Geoset(t, element: 60, choice: 600, geoset: 60, type: 37, id: 2);
+        var worn = new LookResolver(t).Resolve(Orc, Male, Warrior, ModelSet.Hd, _ => mesh)!;
+        Assert.Equal([3702], worn.Geosets.Where(g => g / 100 == 37));
+    }
+
+    [Fact]
     public void OnlyCharacterCreationChoicesAreOfferedWhereAnOptionHasThem()
     {
         // Like the Orc's skin colors: 353-354 use a regular requirement (ReqType 3), and 362 is one of the

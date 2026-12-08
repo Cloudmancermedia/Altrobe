@@ -22,6 +22,8 @@
 // - Choices are filtered by ChrCustomizationReq for a fresh non-Death-Knight character.
 // - Every element of a choice counts, not only the last one read.
 // - Ears default to 702, not 701 (701 renders the Orc without ears).
+// - Groups 16, 36, 37 and 39 (retail's nose ring, necklace, headdress and flower) stay hidden unless
+// a choice turns them on: the HD meshes keep them, but most Forever models have no option for them.
 
 import { readFileSync, writeFileSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
@@ -151,7 +153,8 @@ for (const ch of CHARACTERS) for (const models of MODEL_SETS) {
   const active = chosen.filter((c) => c.choiceId != null);
   const activeIds = new Set(active.map((c) => c.choiceId));
 
-  // 2. Geosets. Reset rule from wow.export: 0, every xx01, every 32xx, minus groups 17 and 35.
+  // 2. Geosets. Reset rule from wow.export: 0, every xx01, every 32xx, minus groups 16, 17, 35,
+  // 36, 37 and 39.
   // With nothing equipped, the xx01 rule is also the "bare" state for equipment groups
   // (4xx hands, 5xx boots, 13xx legs, 20xx feet, 22xx torso...).
   const show = new Set<number>();
@@ -160,7 +163,7 @@ for (const ch of CHARACTERS) for (const models of MODEL_SETS) {
     // Ears (7xx) are the exception: 701 is the "no ears" state helmets switch to (wowdev's
     // Character_Customization geoset table marks it DNE), and the Orc renders earless with it.
     const isDefault = id === 0 || (s.endsWith("01") && !s.startsWith("7")) || s.startsWith("32") || id === 702;
-    const hidden = s.startsWith("17") || s.startsWith("35");
+    const hidden = s.startsWith("16") || s.startsWith("17") || s.startsWith("35") || s.startsWith("36") || s.startsWith("37") || s.startsWith("39");
     if (isDefault && !hidden) show.add(id);
   }
   // Then per active option: every geoset any choice of the option names is turned off, and the
