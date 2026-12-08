@@ -41,7 +41,7 @@ public sealed class BuildSession
         _characters = new(() => new CharacterCatalog(tables));
         _forms = new(() => new FormCatalog(tables));
         _itemResolver = new(() => new ItemResolver(tables));
-        _looks = new(() => new LookResolver(tables));
+        _looks = new(() => new LookResolver(tables, RetailDefaults.Load()));
     }
 
     public string Product { get; }

@@ -201,6 +201,71 @@ public class LookResolverTests
     }
 
     [Fact]
+    public void RetailDefaultsSetGroupsNoForeverOptionControls()
+    {
+        // Retail's default for an option Forever dropped: no nose ring (1600 hides group 16), and the
+        // eye glow (1701) that the reset rule hides.
+        var mesh = HdMesh.Concat([1601, 1602]).ToArray();
+        var defaults = new RetailDefaults(new Dictionary<int, IReadOnlyDictionary<int, int>> { [HdModel] = new Dictionary<int, int> { [16] = 1600, [17] = 1701 } });
+        var hd = new LookResolver(Tables(), defaults).Resolve(Orc, Male, Warrior, ModelSet.Hd, _ => mesh)!;
+        Assert.DoesNotContain(hd.Geosets, g => g / 100 == 16);
+        Assert.Equal([1701], hd.Geosets.Where(g => g / 100 == 17));
+
+        // The SD model is not in retail: it keeps the reset rule.
+        var sd = new LookResolver(Tables(), defaults).Resolve(Orc, Male, Warrior, ModelSet.Sd, _ => [0, 401, 702, 1701])!;
+        Assert.DoesNotContain(sd.Geosets, g => g / 100 == 17);
+    }
+
+    [Fact]
+    public void RetailDefaultsComeFromRetailsDefaultChoiceForGroupsForeverDropped()
+    {
+        var forever = Tables();
+        var retail = Tables();
+        // Dropped by Forever: its default choice decides the group.
+        Option(retail, 70, "Nose Ring", HdModel, order: 7);
+        Choice(retail, 700, 70, order: 0, name: "None");
+        Choice(retail, 701, 70, order: 1, name: "Ring");
+        Geoset(retail, element: 700, choice: 700, geoset: 700, type: 16, id: 0);
+        Geoset(retail, element: 701, choice: 701, geoset: 701, type: 16, id: 1);
+        Option(retail, 71, "Eye Color", HdModel, order: 8);
+        Choice(retail, 710, 71, order: 0);
+        Geoset(retail, element: 710, choice: 710, geoset: 710, type: 17, id: 1);
+        // Group 1 is a Forever option's (Jaw features): retail's other default for it does not count.
+        Option(retail, 72, "Retail jaw", HdModel, order: 10);
+        Choice(retail, 720, 72, order: 0);
+        Geoset(retail, element: 720, choice: 720, geoset: 720, type: 1, id: 5);
+        // Only a later choice names group 33 (a blindfold hiding the eyes): the default leaves it alone.
+        Option(retail, 73, "Blindfold", HdModel, order: 11);
+        Choice(retail, 730, 73, order: 0);
+        Choice(retail, 731, 73, order: 1);
+        Geoset(retail, element: 731, choice: 731, geoset: 731, type: 33, id: 0);
+
+        var defaults = RetailDefaults.Compute(forever, retail);
+        Assert.Equal(new Dictionary<int, int> { [16] = 1600, [17] = 1701 }, defaults.For(HdModel));
+        Assert.Empty(defaults.For(SdModel));
+    }
+
+    [Fact]
+    public void RetailDefaultsRoundTripThroughJson()
+    {
+        var defaults = new RetailDefaults(new Dictionary<int, IReadOnlyDictionary<int, int>> { [12] = new Dictionary<int, int> { [16] = 1600, [37] = 3700 } });
+        Assert.Equal(defaults.For(12), RetailDefaults.FromJson(defaults.ToJson()).For(12));
+    }
+
+    [Fact]
+    public void RetailDefaultsShipWithTheFemaleTaurensJewelryOff()
+    {
+        // Issue #64: retail's female Tauren (ChrModel 12) has Headdress, Earrings, Nose Ring, Necklace
+        // and Flower options, all defaulting to None. Forever has none of them.
+        var tauren = RetailDefaults.Load().For(12);
+        Assert.Equal(1600, tauren[16]);
+        Assert.Equal(3500, tauren[35]);
+        Assert.Equal(3600, tauren[36]);
+        Assert.Equal(3700, tauren[37]);
+        Assert.Equal(3900, tauren[39]);
+    }
+
+    [Fact]
     public void OnlyCharacterCreationChoicesAreOfferedWhereAnOptionHasThem()
     {
         // Like the Orc's skin colors: 353-354 use a regular requirement (ReqType 3), and 362 is one of the

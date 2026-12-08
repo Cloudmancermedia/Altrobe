@@ -15,6 +15,7 @@
   <ItemGroup>
     <EmbeddedResource Include="Definitions\*.dbd;Definitions\manifest.json" LogicalName="Definitions/%(Filename)%(Extension)" />
     <EmbeddedResource Include="Catalog\forever-sets.json;Catalog\season-of-discovery-sets.json;Catalog\popular-weapons.json" LogicalName="Catalog/%(Filename)%(Extension)" />
+    <EmbeddedResource Include="Resolve\retail-defaults.json" LogicalName="Resolve/%(Filename)%(Extension)" />
   </ItemGroup>
 
   <ItemGroup>
