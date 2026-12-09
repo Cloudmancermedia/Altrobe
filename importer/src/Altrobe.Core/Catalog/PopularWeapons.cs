@@ -8,19 +8,19 @@ public sealed record WeaponGroup(string Group, IReadOnlyList<ItemSummary> Items)
 // bows, guns and crossbows, or wands for casters.
 public sealed record ClassWeapons(IReadOnlyList<int> TwoHand, IReadOnlyList<int> OneHand, IReadOnlyList<int> Ranged, IReadOnlyList<int>? OffHand = null);
 
-// All: shown when no class is picked. Classes: class ID to its lists. NewInForever: weapons Forever added
-// (not in Classic Era) with a look of their own, shown to each class that can use them.
-public sealed record PopularWeaponsList(IReadOnlyList<int> All, IReadOnlyDictionary<int, ClassWeapons> Classes, IReadOnlyList<int> NewInForever)
+// All: shown when no class is picked. Classes: class ID to its lists. The New in Forever group is not
+// listed here: PopularWeapons reads it from the catalog.
+public sealed record PopularWeaponsList(IReadOnlyList<int> All, IReadOnlyDictionary<int, ClassWeapons> Classes)
 {
     // popular-weapons.json, item IDs only (Phase 4 — Find Panel Spec, Step 3).
     public static PopularWeaponsList Shipped()
     {
         using var s = typeof(PopularWeaponsList).Assembly.GetManifestResourceStream("Catalog/popular-weapons.json")!;
         var file = JsonSerializer.Deserialize<FileShape>(s, new JsonSerializerOptions { PropertyNameCaseInsensitive = true })!;
-        return new(file.All, file.Classes.ToDictionary(c => int.Parse(c.Key), c => new ClassWeapons(c.Value.TwoHand ?? [], c.Value.OneHand ?? [], c.Value.Ranged ?? [], c.Value.OffHand ?? [])), file.NewInForever ?? []);
+        return new(file.All, file.Classes.ToDictionary(c => int.Parse(c.Key), c => new ClassWeapons(c.Value.TwoHand ?? [], c.Value.OneHand ?? [], c.Value.Ranged ?? [], c.Value.OffHand ?? [])));
     }
 
-    sealed record FileShape(int[] All, Dictionary<string, ClassShape> Classes, int[]? NewInForever);
+    sealed record FileShape(int[] All, Dictionary<string, ClassShape> Classes);
     sealed record ClassShape(int[]? TwoHand, int[]? OneHand, int[]? Ranged, int[]? OffHand);
 }
 
@@ -31,6 +31,14 @@ public sealed class PopularWeapons(ItemCatalog items, PopularWeaponsList? list =
     public const string Popular = "Popular", TwoHand = "Two-hand", OneHand = "One-hand", OffHand = "Off hand", Ranged = "Ranged", NewInForever = "New in Forever";
 
     readonly PopularWeaponsList _list = list ?? PopularWeaponsList.Shipped();
+
+    // Every weapon, shield and held item Forever added (ItemSummary.NewInForever), rare or better, highest
+    // item level first, so the endgame looks lead. Reskins of Classic models count; greens stay off.
+    IReadOnlyList<ItemSummary> Forever => _forever ??= items.All
+        .Where(i => i.NewInForever && i.Quality >= 3 && (i.Weapon != null || IsOffHandItem(i)))
+        .OrderByDescending(i => i.ItemLevel ?? 0).ThenByDescending(i => i.Quality).ThenBy(i => i.Name, StringComparer.Ordinal)
+        .ToList();
+    IReadOnlyList<ItemSummary>? _forever;
 
     // Forever's weapon proficiencies: Classic's, plus polearms for druids (new in Forever; checked in the
     // beta on 2026-10-17). A two-hand axe, mace or sword is its own skill; the rest are one skill whatever
@@ -62,14 +70,16 @@ public sealed class PopularWeapons(ItemCatalog items, PopularWeaponsList? list =
 
     public IReadOnlyList<WeaponGroup> For(int? classId)
     {
-        if (classId is not { } c) return Groups((Popular, _list.All), (NewInForever, _list.NewInForever));
+        if (classId is not { } c) return [.. Groups((Popular, _list.All)), .. ForeverGroup(Forever)];
         // A held item needs no proficiency, so every class sees those.
-        var forever = _list.NewInForever.Where(id => items.Get(id) is { } i && (i.Weapon != null || IsOffHandItem(i)) && CanUse(c, i) && MadeFor(c, i)).ToList();
         var own = _list.Classes.TryGetValue(c, out var w) ? new[] { (TwoHand, w.TwoHand), (OneHand, w.OneHand), (OffHand, w.OffHand ?? []), (Ranged, w.Ranged) } : [];
-        return Groups([.. own, (NewInForever, forever)]);
+        return [.. Groups(own), .. ForeverGroup([.. Forever.Where(i => CanUse(c, i) && MadeFor(c, i))])];
     }
 
     static bool CanUse(int classId, ItemSummary i) => Skill(i) is not { } skill || Usable.TryGetValue(classId, out var skills) && skills.Contains(skill);
+
+    static IEnumerable<WeaponGroup> ForeverGroup(IReadOnlyList<ItemSummary> forever) =>
+        forever.Count > 0 ? [new WeaponGroup(NewInForever, forever)] : [];
 
     IReadOnlyList<WeaponGroup> Groups(params (string Group, IReadOnlyList<int> Ids)[] lists) => lists
         .Select(l => new WeaponGroup(l.Group, l.Ids.Select(items.Get).OfType<ItemSummary>().ToList()))
@@ -89,7 +99,6 @@ public sealed class PopularWeapons(ItemCatalog items, PopularWeaponsList? list =
             else if (rule(i) is { } problem) problems.Add($"{where}: {id} ({i.Name}) {problem}");
         }
         foreach (var id in _list.All) Check("all", id, _ => null);
-        foreach (var id in _list.NewInForever) Check("new in Forever", id, _ => id <= ItemCatalog.ClassicEraMaxItemId ? $"is in Classic Era (IDs up to {ItemCatalog.ClassicEraMaxItemId})" : null);
         foreach (var (c, w) in _list.Classes)
         {
             string? Usable(ItemSummary i) => !CanUse(c, i) ? $"is a {Skill(i)}, which class {c} can't use" : !MadeFor(c, i) ? "is for other classes" : null;

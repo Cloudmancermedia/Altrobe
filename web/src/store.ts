@@ -8,6 +8,8 @@ export interface ItemInfo {
   name: string
   quality?: number
   iconFileDataId?: number
+  /** ItemSparse.InventoryType (17 two-hand), for the two-hander rule when equipping. */
+  inventoryType?: number
 }
 
 export interface AppState {
@@ -124,14 +126,19 @@ export function useStore<T, R>(store: Store<T>, select: (s: T) => R): R {
   return useSyncExternalStore(store.subscribe, get, get)
 }
 
-export function rememberItems(store: Store<AppState>, items: (ItemSearchResult | { itemId: number; name: string })[]) {
+export function rememberItems(store: Store<AppState>, items: (ItemSearchResult | { itemId: number; name: string; inventoryType?: number })[]) {
   const known = store.get().itemInfo
-  const fresh = items.filter((i) => !known[i.itemId] || ('quality' in i && known[i.itemId].quality === undefined))
+  const fresh = items.filter((i) => !known[i.itemId] || ('quality' in i && known[i.itemId].quality === undefined)
+    || (i.inventoryType !== undefined && known[i.itemId].inventoryType === undefined))
   if (!fresh.length) return
   store.set((s) => ({
     itemInfo: {
       ...s.itemInfo,
-      ...Object.fromEntries(fresh.map((i) => [i.itemId, { ...s.itemInfo[i.itemId], ...('quality' in i ? { name: i.name, quality: i.quality, iconFileDataId: i.iconFileDataId } : { name: i.name }) }])),
+      ...Object.fromEntries(fresh.map((i) => [i.itemId, {
+        ...s.itemInfo[i.itemId],
+        ...('quality' in i ? { name: i.name, quality: i.quality, iconFileDataId: i.iconFileDataId } : { name: i.name }),
+        ...(i.inventoryType !== undefined ? { inventoryType: i.inventoryType } : {}),
+      }])),
     },
   }))
 }

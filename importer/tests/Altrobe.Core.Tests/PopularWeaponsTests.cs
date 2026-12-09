@@ -15,14 +15,15 @@ public class PopularWeaponsTests
     {
         readonly InMemoryTables _t = new();
 
-        public Fixture Weapon(int id, string name, int subclass, int inventoryType, int allowableClass = -1) => Item(id, name, 2, subclass, inventoryType, allowableClass);
+        public Fixture Weapon(int id, string name, int subclass, int inventoryType, int allowableClass = -1, int quality = 4, int itemLevel = 60) =>
+            Item(id, name, 2, subclass, inventoryType, allowableClass, quality, itemLevel);
 
         // Item class 4 (armor): subclass 6 is a shield, 0 a miscellaneous held item.
         public Fixture OffHand(int id, string name, int inventoryType) => Item(id, name, 4, inventoryType == Shield ? 6 : 0, inventoryType);
 
-        Fixture Item(int id, string name, int itemClass, int subclass, int inventoryType, int allowableClass = -1)
+        Fixture Item(int id, string name, int itemClass, int subclass, int inventoryType, int allowableClass = -1, int quality = 4, int itemLevel = 60)
         {
-            _t.Add(GameTableNames.ItemSparse, R(("ID", id), ("Display_lang", name), ("InventoryType", (byte)inventoryType), ("OverallQualityID", (byte)4), ("AllowableClass", allowableClass)))
+            _t.Add(GameTableNames.ItemSparse, R(("ID", id), ("Display_lang", name), ("InventoryType", (byte)inventoryType), ("OverallQualityID", (byte)quality), ("AllowableClass", allowableClass), ("ItemLevel", itemLevel)))
                 .Add(GameTableNames.Item, R(("ID", id), ("InventoryType", (byte)inventoryType), ("ClassID", (byte)itemClass), ("SubclassID", (byte)subclass)))
                 .Add(GameTableNames.ItemModifiedAppearance, R(("ID", id), ("ItemID", id), ("ItemAppearanceModifierID", 0), ("OrderIndex", 0), ("ItemAppearanceID", id)))
                 .Add(GameTableNames.ItemAppearance, R(("ID", id), ("ItemDisplayInfoID", id)))
@@ -49,8 +50,7 @@ public class PopularWeaponsTests
         .Weapon(5, "Staff of Dominance", Staff, TwoHand).Weapon(6, "Ashkandi", Sword2H, TwoHand)
         .Weapon(7, "Aurastone Hammer", Mace1H, OneHand).Armor(8, "Helm of Wrath");
 
-    static PopularWeaponsList List(int[]? all = null, Dictionary<int, ClassWeapons>? classes = null, int[]? newInForever = null) =>
-        new(all ?? [], classes ?? [], newInForever ?? []);
+    static PopularWeaponsList List(int[]? all = null, Dictionary<int, ClassWeapons>? classes = null) => new(all ?? [], classes ?? []);
 
     [Fact]
     public void AClassSeesItsTwoHandOneHandAndRangedGroupsInListOrder()
@@ -110,7 +110,7 @@ public class PopularWeaponsTests
         // 300001: a new two-hand axe; 300002: a new one-hand sword; 300003: a new bow.
         var items = Arsenal().Weapon(300001, "Forest Defender's Axe", Axe2H, TwoHand).Weapon(300002, "Ironwood Blade", Sword1H, OneHand)
             .Weapon(300003, "New Bow", Bow, Ranged).Items();
-        var weapons = new PopularWeapons(items, List(classes: new() { [8] = new([5], [], []), [1] = new([6], [], []) }, newInForever: [300001, 300002, 300003]));
+        var weapons = new PopularWeapons(items, List(classes: new() { [8] = new([5], [], []), [1] = new([6], [], []) }));
         Assert.Equal([(PopularWeapons.TwoHand, "Staff of Dominance"), (PopularWeapons.NewInForever, "Ironwood Blade")],
             weapons.For(8).Select(g => (g.Group, string.Join(',', g.Items.Select(i => i.Name)))));
         // Warriors get the axe, the sword and the bow (warriors and rogues shoot bows too); a priest gets none of them.
@@ -125,7 +125,7 @@ public class PopularWeaponsTests
     {
         // 300010: a new shield; 300011: a new held off-hand item, which needs no proficiency.
         var items = Arsenal().OffHand(300010, "Evergreen Shield", Shield).OffHand(300011, "Fermented Restoration Potion", HeldInOffHand).Items();
-        var weapons = new PopularWeapons(items, List(newInForever: [300010, 300011]));
+        var weapons = new PopularWeapons(items, List());
         Assert.Empty(weapons.Problems());
         Assert.Equal("Evergreen Shield,Fermented Restoration Potion", string.Join(',', weapons.For(7)[^1].Items.Select(i => i.Name))); // shaman
         Assert.Equal("Fermented Restoration Potion", string.Join(',', weapons.For(8)[^1].Items.Select(i => i.Name))); // mage
@@ -177,17 +177,26 @@ public class PopularWeaponsTests
     {
         // Forever lets druids train polearms (checked in the Forever beta, 2026-10-17); Classic Era doesn't.
         var items = Arsenal().Weapon(9, "Halberd of Smiting", Polearm, TwoHand).Weapon(300004, "Bear Poking Stick", Polearm, TwoHand).Items();
-        var weapons = new PopularWeapons(items, List(classes: new() { [11] = new([9], [], []) }, newInForever: [300004]));
+        var weapons = new PopularWeapons(items, List(classes: new() { [11] = new([9], [], []) }));
         Assert.Empty(weapons.Problems());
         Assert.Equal([(PopularWeapons.TwoHand, "Halberd of Smiting"), (PopularWeapons.NewInForever, "Bear Poking Stick")],
             weapons.For(11).Select(g => (g.Group, string.Join(',', g.Items.Select(i => i.Name)))));
     }
 
     [Fact]
-    public void ANewInForeverIdFromClassicEraIsAProblem()
+    public void NewInForeverListsEveryRareAndEpicForeverAddedHighestItemLevelFirst()
     {
-        var weapons = new PopularWeapons(Arsenal().Items(), List(newInForever: [2]));
-        Assert.Equal(["new in Forever: 2 (Thunderfury) is in Classic Era (IDs up to 246062)"], weapons.Problems());
+        // Forever's own weapons come from the catalog, not a hand list: rare (3) and better, reskins of Classic
+        // models included, endgame first. Greens, Classic Era items and armor stay off.
+        var items = Arsenal()
+            .Weapon(300020, "Wit's Edge", Sword1H, OneHand, quality: 3, itemLevel: 65)
+            .Weapon(300021, "Premier High Warlord's Greatsword", Sword2H, TwoHand, quality: 4, itemLevel: 65)
+            .Weapon(300022, "Sword of the Fallen", Sword2H, TwoHand, quality: 3, itemLevel: 23)
+            .Weapon(300023, "Helm Splitter", Axe2H, TwoHand, quality: 2, itemLevel: 13)
+            .Items();
+        var weapons = new PopularWeapons(items, List());
+        Assert.Equal("Premier High Warlord's Greatsword,Wit's Edge,Sword of the Fallen", string.Join(',', weapons.For(null)[^1].Items.Select(i => i.Name)));
+        Assert.Equal("Premier High Warlord's Greatsword,Wit's Edge,Sword of the Fallen", string.Join(',', weapons.For(1)[^1].Items.Select(i => i.Name)));
     }
 
     [Fact]
@@ -211,7 +220,5 @@ public class PopularWeaponsTests
             c.Value.TwoHand.Concat(c.Value.OneHand).Concat(c.Value.OffHand ?? []).Concat(c.Value.Ranged).Distinct().Count()));
         // Expanded on 2026-10-15: every class has at least 15 weapons, and Forever's own weapons are listed.
         Assert.All(list.Classes, c => Assert.True(c.Value.TwoHand.Count + c.Value.OneHand.Count + c.Value.Ranged.Count >= 15, $"class {c.Key}"));
-        Assert.True(list.NewInForever.Count >= 60);
-        Assert.Equal(list.NewInForever.Count, list.NewInForever.Distinct().Count());
     }
 }
