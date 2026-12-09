@@ -34,7 +34,7 @@ Under the output folder:
 | `{product}/{build}/catalog.json`, `sets.json` | the item catalog and sets, for search in the browser; items Forever added carry `newInForever` |
 | `{product}/{build}/notable.json` | notable sets per race and class, new-in-Forever sets last |
 | `{product}/{build}/set-pieces.json` | every item that is a piece of some set |
-| `{product}/{build}/popular-weapons.json` | the Weapons tab: `all` (no class) and each class ID, ending with the weapons Forever added (IDs above Classic Era's 246062), from `Catalog/popular-weapons.json`; a bad ID, or one made for other classes, fails the bake |
+| `{product}/{build}/popular-weapons.json` | the Weapons tab: `all` (no class) and each class ID, from `Catalog/popular-weapons.json`, ending with every rare or epic weapon, shield and held item Forever added (`newInForever`), highest item level first, read from the catalog; a bad ID in the list, or one made for other classes, fails the bake |
 | `{product}/{build}/titles.json`, `names.json` | titles and the random-name lists |
 | `{product}/{build}/items/{itemId}.json` | the item resolved for every race, sex and body kind |
 | `{product}/{build}/v{N}/models/{fdid}.glb`, `.json` | converted models |
