@@ -230,6 +230,11 @@ button.link:hover:not(:disabled) { background: none; color: var(--forever); }
 .doll-column:not(:first-child) .doll-actions { right: 50px; }
 .doll-weapons .doll-actions { bottom: 50px; top: auto; transform: none; left: 0; }
 .doll-slot:hover .doll-actions, .doll-slot:focus-within .doll-actions { display: flex; }
+/* Covers the 6px gap between the slot and its menu, so the pointer can reach Hide and Clear without leaving the hover. */
+.doll-actions::before { content: ''; position: absolute; }
+.doll-column:first-child .doll-actions::before { right: 100%; top: 0; bottom: 0; width: 8px; }
+.doll-column:not(:first-child) .doll-actions::before { left: 100%; top: 0; bottom: 0; width: 8px; }
+.doll-weapons .doll-actions::before { top: 100%; left: 0; right: 0; height: 8px; }
 .stage-cell.selected { animation: picked 2s ease-in forwards; }
 @keyframes picked { from, 50% { box-shadow: inset 0 0 0 2px var(--gold); } to { box-shadow: none; } }
 .stage-cell.selected .cell-label { color: var(--gold); }

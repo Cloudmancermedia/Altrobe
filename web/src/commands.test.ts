@@ -2,7 +2,7 @@ import { describe, expect, test } from 'vitest'
 import type { CharactersResponse, CustomizationOption, ItemSearchResult } from './api/types'
 import { characterLook, createCommands, replacedSetSlots, setPieceSlots, transitions } from './commands'
 import { canonicalLook, decodeLook, emptyLook } from './look/look'
-import { createStore, initialState } from './store'
+import { createStore, initialState, rememberItems } from './store'
 
 const characters: CharactersResponse = {
   build: 'b1',
@@ -58,6 +58,25 @@ describe('transitions', () => {
     const ranged = transitions.equipItem(melee, 'ranged', 3).look!
     expect(ranged.items).toEqual({ ranged: 3 })
     expect(transitions.equipItem(ranged, 'offhand', 4).look!.items).toEqual({ offhand: 4 })
+  })
+
+  test('a two-hander takes off the off hand, and an off hand takes off a two-hander, as in the game', () => {
+    const types: Record<number, number> = { 1: 13, 2: 14, 3: 17, 4: 13 }
+    const typeOf = (id: number) => types[id]
+    const pair = transitions.equipItems(bare, [{ slot: 'mainhand', itemId: 1 }, { slot: 'offhand', itemId: 2 }], [], typeOf).look!
+    const twoHand = transitions.equipItem(pair, 'mainhand', 3, typeOf).look!
+    expect(twoHand.items).toEqual({ mainhand: 3 })
+    // 1h + off hand -> 2h -> 1h: the first off hand does not come back.
+    expect(transitions.equipItem(twoHand, 'mainhand', 4, typeOf).look!.items).toEqual({ mainhand: 4 })
+    expect(transitions.equipItem(twoHand, 'offhand', 2, typeOf).look!.items).toEqual({ offhand: 2 })
+    // A one-hander swap keeps the off hand.
+    expect(transitions.equipItem(pair, 'mainhand', 4, typeOf).look!.items).toEqual({ mainhand: 4, offhand: 2 })
+  })
+
+  test('a two-hander equipped before its type was known still clears the old off hand when the main hand changes', () => {
+    // The look holds a stale off hand under a two-hander (equipped by ID, type unknown at the time).
+    const stale = { ...bare, items: { mainhand: 3, offhand: 2 } }
+    expect(transitions.equipItem(stale, 'mainhand', 4, (id) => ({ 3: 17, 4: 13 })[id]).look!.items).toEqual({ mainhand: 4 })
   })
 
   test('set_sheathe_on_back chooses the back or the hip for hip weapons', () => {
@@ -310,6 +329,15 @@ describe('createCommands', () => {
     const cmd = createCommands({ store, appUrl: () => 'http://app.test/?q=1', searchItems: async (q) => { searched.push(q); return results } })
     return { store, cmd, searched }
   }
+
+  test('equipping reads inventory types the viewer resolved, so a two-hander takes off the off hand', () => {
+    const { store, cmd } = setup()
+    rememberItems(store, [{ itemId: 1, name: 'Sword', inventoryType: 13 }, { itemId: 2, name: 'Shield', inventoryType: 14 }, { itemId: 3, name: 'Greatsword', inventoryType: 17 }])
+    cmd.edit.equip_items([{ slot: 'mainhand', itemId: 1 }, { slot: 'offhand', itemId: 2 }])
+    cmd.edit.equip_item('mainhand', 3)
+    cmd.edit.equip_item('mainhand', 1)
+    expect(store.get().look.items).toEqual({ mainhand: 1 })
+  })
 
   test('commands update the store look and stamp the current build', () => {
     const { store, cmd } = setup()

@@ -90,13 +90,22 @@ function bindSheathing(c: CompareCharacter): CompareCharacter {
 }
 
 export const transitions = {
-  equipItem(look: Look, slot: string, itemId: number): Result {
+  /**
+   * @param inventoryTypeOf  an item's inventory type when known (17 two-hand). Without it the two-hander
+   *   rule is left to the viewer, which hides the off hand but keeps it in the look.
+   */
+  equipItem(look: Look, slot: string, itemId: number, inventoryTypeOf?: (itemId: number) => number | undefined): Result {
     if (!isSlotName(slot)) return { error: `unknown slot "${slot}"` }
     if (!isId(itemId)) return { error: `not an item ID: ${itemId}` }
     // A character holds one kind of weapon: a ranged one takes off both hands, a hand weapon the ranged one.
     const items = { ...look.items, [slot]: itemId }
     if (slot === 'ranged') { delete items.mainhand; delete items.offhand }
     if (slot === 'mainhand' || slot === 'offhand') delete items.ranged
+    // As in the game, a two-hander takes off the off hand and an off hand takes off a two-hander. A main
+    // hand replacing a two-hander also drops an off hand left under it, so that one does not come back.
+    const twoHand = (id: number | undefined) => id !== undefined && inventoryTypeOf?.(id) === 17
+    if (slot === 'mainhand' && (twoHand(itemId) || twoHand(look.items.mainhand))) delete items.offhand
+    if (slot === 'offhand' && twoHand(look.items.mainhand)) delete items.mainhand
     return { look: { ...look, items, hide: look.hide.filter((h) => h in items) } }
   },
 
@@ -104,7 +113,7 @@ export const transitions = {
    * Several items in one change, such as the pieces of a set. `clear` empties slots first (the pieces of
    * a set being replaced; see replacedSetSlots). Other slots keep what they have.
    */
-  equipItems(look: Look, items: { slot: string; itemId: number }[], clear: string[] = []): Result {
+  equipItems(look: Look, items: { slot: string; itemId: number }[], clear: string[] = [], inventoryTypeOf?: (itemId: number) => number | undefined): Result {
     if (!Array.isArray(items) || items.length === 0) return { error: 'no items to equip' }
     let next = look
     for (const slot of clear) {
@@ -113,7 +122,7 @@ export const transitions = {
       next = r.look
     }
     for (const { slot, itemId } of items) {
-      const r = transitions.equipItem(next, slot, itemId)
+      const r = transitions.equipItem(next, slot, itemId, inventoryTypeOf)
       if (r.error !== undefined) return r
       next = r.look
     }
@@ -444,12 +453,14 @@ export function createCommands({ store, searchItems, appUrl, titles, searchSets,
   // The panels edit the character selected on screen; the prompt box and MCP commands always the main one.
   const onSelected = (change: (character: Look) => Result) => apply(transitions.editCharacter(look(), store.get().selected, change))
   const characters = () => store.get().characters
+  // Inventory types of items seen in search results or resolved for the viewer.
+  const typeOf = (id: number) => store.get().itemInfo[id]?.inventoryType
   const allTitles = async () => (await titles?.().catch(() => undefined)) ?? []
 
   return {
     search_items: (query: ItemSearchQuery) => searchItems(query),
-    equip_item: (slot: SlotName | string, itemId: number) => apply(transitions.equipItem(look(), slot, itemId)),
-    equip_items: (items: { slot: SlotName | string; itemId: number }[], clear?: string[]) => apply(transitions.equipItems(look(), items, clear)),
+    equip_item: (slot: SlotName | string, itemId: number) => apply(transitions.equipItem(look(), slot, itemId, typeOf)),
+    equip_items: (items: { slot: SlotName | string; itemId: number }[], clear?: string[]) => apply(transitions.equipItems(look(), items, clear, typeOf)),
     unequip: (slot: SlotName | string) => apply(transitions.unequip(look(), slot)),
     set_character: (race: number, sex: number, models?: ModelSet) =>
       apply(transitions.setCharacter(look(), race, sex, models, characters())),
@@ -467,8 +478,8 @@ export function createCommands({ store, searchItems, appUrl, titles, searchSets,
     select: (index: number) => store.set({ selected: Number.isInteger(index) && index >= 0 && index <= look().compare.length ? index : 0 }),
     /** The same changes, on the selected character. `options` are that character's, from its base look. */
     edit: {
-      equip_item: (slot: SlotName | string, itemId: number) => onSelected((l) => transitions.equipItem(l, slot, itemId)),
-      equip_items: (items: { slot: SlotName | string; itemId: number }[], clear?: string[]) => onSelected((l) => transitions.equipItems(l, items, clear)),
+      equip_item: (slot: SlotName | string, itemId: number) => onSelected((l) => transitions.equipItem(l, slot, itemId, typeOf)),
+      equip_items: (items: { slot: SlotName | string; itemId: number }[], clear?: string[]) => onSelected((l) => transitions.equipItems(l, items, clear, typeOf)),
       unequip: (slot: SlotName | string) => onSelected((l) => transitions.unequip(l, slot)),
       unequip_slots: (slots: (SlotName | string)[]) => onSelected((l) => transitions.unequipSlots(l, slots)),
       set_visibility: (slot: SlotName | string, visible: boolean) => onSelected((l) => transitions.setVisibility(l, slot, visible)),
