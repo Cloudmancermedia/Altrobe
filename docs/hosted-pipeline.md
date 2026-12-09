@@ -170,6 +170,23 @@ Items the game files leave unnamed get Classic names from cmangos classic-db (`C
 `catalog.json` marks them `nameSource: "cmangos"` and carries the GPL-3.0 credit. See
 [THIRD_PARTY_NOTICES.md](../THIRD_PARTY_NOTICES.md).
 
+## Retail customization defaults
+
+Forever's HD bodies are retail's meshes, so they carry pieces (the female Tauren's headdress,
+necklace and flower, nose rings, earrings) for which Forever deleted the customization option. For
+each body, a geoset group that some retail option controls but no Forever option does takes retail's
+default choice, read from `importer/src/Altrobe.Core/Resolve/retail-defaults.json` (`RetailDefaults`).
+Bodies retail lacks (the SD bodies, Skyborne) keep the hand-written hidden groups in `LookResolver`.
+The `retail-defaults` command writes the file from a local install with both Forever and retail
+(`wow`); the bake never reads retail. The file in the repository comes from Forever 1.60.1.71139
+against retail 12.1.7.71240. `ALTROBE_INTEGRATION=1 dotnet test` (from `importer/`) recomputes it and fails if it
+is stale.
+
+```sh
+dotnet importer/src/Altrobe.Server/bin/Debug/net10.0/Altrobe.Server.dll retail-defaults \
+  --out importer/src/Altrobe.Core/Resolve/retail-defaults.json
+```
+
 ## New-in-Forever sets
 
 Altrobe covers Classic and Forever. Season of Discovery's sets are left out everywhere: the set IDs in

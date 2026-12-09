@@ -22,6 +22,10 @@
 // - Choices are filtered by ChrCustomizationReq for a fresh non-Death-Knight character.
 // - Every element of a choice counts, not only the last one read.
 // - Ears default to 702, not 701 (701 renders the Orc without ears).
+// - A group some retail option controls, but no Forever option for the same model, takes retail's
+// default choice (RetailDefaults, issue #64): the HD meshes are retail's and keep the female Tauren's
+// headdress, necklace and flower. Groups 16, 36, 37 and 39 (nose ring, necklace, headdress, flower)
+// also stay hidden on models retail lacks (SD bodies, Skyborne) unless a choice turns them on.
 
 import { readFileSync, writeFileSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
@@ -38,6 +42,9 @@ function table(name: string): Row[] {
 // Game build of the exported tables (the probe records it on every table file). Looks carry it so a
 // saved look can say which build it was made on.
 const BUILD: string = JSON.parse(readFileSync(join(tablesDir, "ChrCustomization.json"), "utf8")).version;
+// Group -> geoset per ChrModel, for the groups Forever dropped retail's option for.
+const RETAIL_DEFAULTS: Record<string, Record<string, number>> =
+  JSON.parse(readFileSync(join(root, "importer/src/Altrobe.Core/Resolve/retail-defaults.json"), "utf8")).models;
 function groupBy(rows: Row[], key: string): Map<number, Row[]> {
   const m = new Map<number, Row[]>();
   for (const r of rows) {
@@ -151,7 +158,9 @@ for (const ch of CHARACTERS) for (const models of MODEL_SETS) {
   const active = chosen.filter((c) => c.choiceId != null);
   const activeIds = new Set(active.map((c) => c.choiceId));
 
-  // 2. Geosets. Reset rule from wow.export: 0, every xx01, every 32xx, minus groups 17 and 35.
+  // 2. Geosets. Reset rule from wow.export: 0, every xx01, every 32xx, minus groups 16, 17, 35,
+  // 36, 37 and 39.
+  // The hidden groups are the fallback for models retail lacks; RetailDefaults decides the rest.
   // With nothing equipped, the xx01 rule is also the "bare" state for equipment groups
   // (4xx hands, 5xx boots, 13xx legs, 20xx feet, 22xx torso...).
   const show = new Set<number>();
@@ -160,8 +169,14 @@ for (const ch of CHARACTERS) for (const models of MODEL_SETS) {
     // Ears (7xx) are the exception: 701 is the "no ears" state helmets switch to (wowdev's
     // Character_Customization geoset table marks it DNE), and the Orc renders earless with it.
     const isDefault = id === 0 || (s.endsWith("01") && !s.startsWith("7")) || s.startsWith("32") || id === 702;
-    const hidden = s.startsWith("17") || s.startsWith("35");
+    const hidden = s.startsWith("16") || s.startsWith("17") || s.startsWith("35") || s.startsWith("36") || s.startsWith("37") || s.startsWith("39");
     if (isDefault && !hidden) show.add(id);
+  }
+  // Groups an option controls in retail but in no Forever option for this model take retail's
+  // default choice instead (importer/src/Altrobe.Core/Resolve/RetailDefaults.cs).
+  for (const [group, geoset] of Object.entries<number>(RETAIL_DEFAULTS[String(model.ID)] ?? {})) {
+    for (const g of [...show]) if (g !== 0 && Math.floor(g / 100) === Number(group)) show.delete(g);
+    if (geoset % 100 !== 0) show.add(geoset);
   }
   // Then per active option: every geoset any choice of the option names is turned off, and the
   // chosen choice's geosets are turned on.
