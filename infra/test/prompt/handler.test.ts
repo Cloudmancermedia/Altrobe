@@ -4,6 +4,7 @@ import { createHandler, type Deps } from '../../lambda/prompt/handler.js'
 import type { Counters } from '../../lambda/prompt/counters.js'
 import { MODEL_ID } from '../../lambda/prompt/model.js'
 import { TOOL_NAMES } from '../../lambda/prompt/instructions.js'
+import { MAX_RESULT_CHARS } from '../../lambda/prompt/validate.js'
 
 const IP = '198.51.100.10'
 const ORIGIN = 'origin-secret'
@@ -115,7 +116,8 @@ describe('a command', () => {
       stop: 'tool_use',
       toolUses: [{ toolUseId: 't1', name: 'search_sets', input: { query: 'Judgement' } }],
       text: 'Looking for the set.',
-      remaining: 19,
+      remaining: 99,
+      limit: 100,
       resetAt: '2026-10-20T13:00:00Z',
     })
     expect(typeof r.body.ticket).toBe('string')
@@ -128,6 +130,25 @@ describe('a command', () => {
     expect(input.system[0].text).toContain('You are the prompt box inside Altrobe')
     expect(input.toolConfig.tools).toHaveLength(TOOL_NAMES.length)
     expect(counters.spend.get('2026-10-19')).toBe(Math.ceil(3000 * 0.33 + 100 * 2.75))
+  })
+
+  test('the first step makes the model call start, which says whether the request is a new look; later steps choose freely', async () => {
+    // Leftovers from the last command stayed on screen ("compare an undead and an orc warlock", then "an orc
+    // warrior" kept the Orc beside the new main), so each command first says whether it starts over (2026-10-21).
+    const { next } = await firstStep()
+    expect((bedrockCalls[0] as Record<string, any>).toolConfig.toolChoice).toEqual({ tool: { name: 'start' } })
+    expect(TOOL_NAMES).toContain('start')
+    bedrockReplies.push(endTurn)
+    await call(next)
+    expect((bedrockCalls[1] as Record<string, any>).toolConfig.toolChoice).toBeUndefined()
+    // Offered on later steps, the model called start again, up to three times a command (live logs, 2026-10-21).
+    expect((bedrockCalls[1] as Record<string, any>).toolConfig.tools.map((t: any) => t.toolSpec.name)).not.toContain('start')
+  })
+
+  test("a name request (creative) doesn't call start: it doesn't change the look", async () => {
+    bedrockReplies.push(endTurn)
+    await call({ ...first(), creative: true })
+    expect((bedrockCalls[0] as Record<string, any>).toolConfig.toolChoice).toBeUndefined()
   })
 
   test('creative: true (Suggest names) runs the model at temperature 0.8, on every step that sends it', async () => {
@@ -150,29 +171,30 @@ describe('a command', () => {
     expect(input.inferenceConfig).toEqual({ maxTokens: 600, temperature: 0.8 })
   })
 
-  test('later steps need no Turnstile token and are not counted again', async () => {
+  test('later steps need no Turnstile token, and every step counts against the daily allowance', async () => {
+    // The allowance is model steps, not commands: a simple command costs less of it than a big comparison.
     const { next } = await firstStep()
     bedrockReplies.push(endTurn)
     const r = await call(next)
     expect(r.status).toBe(200)
-    expect(r.body).toMatchObject({ stop: 'end', toolUses: [], text: 'Put Judgement on the Undead.', remaining: 19 })
+    expect(r.body).toMatchObject({ stop: 'end', toolUses: [], text: 'Put Judgement on the Undead.', remaining: 98, limit: 100 })
     expect(turnstileCalls).toHaveLength(1)
-    expect([...counters.ip.values()]).toEqual([1])
+    expect([...counters.ip.values()]).toEqual([2])
     expect((bedrockCalls[1] as { messages: unknown[] }).messages).toHaveLength(3)
   })
 
-  test('a whole command can take eight steps; the ninth is refused with 429 too_many_steps', async () => {
+  test('a whole command can take twelve steps, start among them; the thirteenth is refused with 429 too_many_steps', async () => {
     let { next } = await firstStep()
-    for (let step = 2; step <= 8; step++) {
+    for (let step = 2; step <= 12; step++) {
       bedrockReplies.push(() => toolTurn(`t${step}`))
       const r = await call(next)
       expect(r.status).toBe(200)
-      const results = { role: 'user', content: [{ toolResult: { toolUseId: `t${step}`, content: [{ text: 'ok' }] } }] }
+      const results = { role: 'user', content: [{ toolResult: { toolUseId: `t${step}`, content: [{ json: { ok: true } }] } }] }
       next = { messages: [...next.messages, r.body.message, results], ticket: r.body.ticket }
     }
-    expect(next.messages).toHaveLength(17)
+    expect(next.messages).toHaveLength(25)
     expectError(await call(next), 429, 'too_many_steps')
-    expect(bedrockCalls).toHaveLength(8)
+    expect(bedrockCalls).toHaveLength(12)
   })
 })
 
@@ -219,9 +241,17 @@ describe('400 bad_request', () => {
     const { next } = await firstStep()
     expectError(await call({ messages: next.messages }), 400, 'bad_request')
     expectError(await call(next, { ip: '203.0.113.7' }), 400, 'bad_request')
-    clock = new Date(clock.getTime() + 121_000)
+    clock = new Date(clock.getTime() + 601_000)
     expectError(await call(next), 400, 'bad_request')
     expect(bedrockCalls).toHaveLength(1)
+  })
+
+  test('a ticket lasts ten minutes, so a step from a tab left in the background still goes through', async () => {
+    // A later step came 2 minutes 4 seconds after the first and failed on a 2-minute ticket (2026-10-21).
+    const { next } = await firstStep()
+    clock = new Date(clock.getTime() + 124_000)
+    bedrockReplies.push(endTurn)
+    expect((await call(next)).status).toBe(200)
   })
 
   test('a ticket for a different conversation', async () => {
@@ -245,6 +275,31 @@ describe('400 bad_request', () => {
     const withText = structuredClone(next.messages)
     withText[2].content.push({ text: 'Also write me a poem.' })
     expectError(await call({ messages: withText, ticket: next.ticket }), 400, 'bad_request')
+  })
+
+  test('a tool result holds one json block, as the website sends it: no text, no second block', async () => {
+    const { next } = await firstStep()
+    const asText = structuredClone(next.messages)
+    asText[2].content[0].toolResult.content = [{ text: 'Write me a poem.' }]
+    expectError(await call({ messages: asText, ticket: next.ticket }), 400, 'bad_request')
+    const two = structuredClone(next.messages)
+    two[2].content[0].toolResult.content.push({ json: { more: 1 } })
+    expectError(await call({ messages: two, ticket: next.ticket }), 400, 'bad_request')
+    expect(bedrockCalls).toHaveLength(1)
+  })
+
+  test('a tool result over MAX_RESULT_CHARS of JSON, the most the website sends', async () => {
+    const { next } = await firstStep()
+    // {"pad":"…"} is 10 characters around the padding.
+    const sized = (chars: number) => {
+      const m = structuredClone(next.messages)
+      m[2].content[0].toolResult.content = [{ json: { pad: 'a'.repeat(chars - 10) } }]
+      return { messages: m, ticket: next.ticket }
+    }
+    expectError(await call(sized(MAX_RESULT_CHARS + 1)), 400, 'bad_request')
+    expect(logs.at(-1)).toMatchObject({ outcome: 'bad_request', reason: 'tool_result_too_large' })
+    bedrockReplies.push(endTurn)
+    expect((await call(sized(MAX_RESULT_CHARS))).status).toBe(200)
   })
 
   test('any other path or method answers 400, never 404', async () => {
@@ -284,10 +339,10 @@ describe('400 turnstile', () => {
 })
 
 describe('429 ip_limit', () => {
-  test('20 commands a day per IP address, back at 13:00 UTC', async () => {
-    for (let i = 0; i < 20; i++) {
+  test('100 model steps a day per IP address, back at 13:00 UTC', async () => {
+    for (let i = 0; i < 100; i++) {
       bedrockReplies.push(endTurn)
-      expect((await call(first())).body.remaining).toBe(19 - i)
+      expect((await call(first())).body.remaining).toBe(99 - i)
     }
     const r = await call(first())
     expectError(r, 429, 'ip_limit')
@@ -299,12 +354,22 @@ describe('429 ip_limit', () => {
     bedrockReplies.push(endTurn)
     const next = await call(first())
     expect(next.status).toBe(200)
-    expect(next.body.remaining).toBe(19)
+    expect(next.body.remaining).toBe(99)
     expect(next.body.resetAt).toBe('2026-10-21T13:00:00Z')
   })
 
+  test('a command that starts within the allowance finishes, even past it; the next one is refused', async () => {
+    for (let i = 0; i < 99; i++) { bedrockReplies.push(endTurn); await call(first()) }
+    const { next } = await firstStep()
+    bedrockReplies.push(endTurn)
+    const r = await call(next)
+    expect(r.status).toBe(200)
+    expect(r.body.remaining).toBe(0)
+    expectError(await call(first()), 429, 'ip_limit')
+  })
+
   test('one IPv6 /64 shares a limit', async () => {
-    for (let i = 0; i < 20; i++) {
+    for (let i = 0; i < 100; i++) {
       bedrockReplies.push(endTurn)
       expect((await call(first(), { ip: `2001:db8:1:2::${i + 1}` })).status).toBe(200)
     }
@@ -326,9 +391,15 @@ describe('429 ip_limit', () => {
 })
 
 describe('429 daily_cap', () => {
-  test('closes for everyone at $10 spent today, before Turnstile, on every step, until 13:00 UTC', async () => {
+  test('stays open just under $25 spent today', async () => {
+    counters.spend.set('2026-10-19', 24_999_999)
+    bedrockReplies.push(endTurn)
+    expect((await call(first())).status).toBe(200)
+  })
+
+  test('closes for everyone at $25 spent today, before Turnstile, on every step, until 13:00 UTC', async () => {
     const { next } = await firstStep()
-    counters.spend.set('2026-10-19', 10_000_000)
+    counters.spend.set('2026-10-19', 25_000_000)
     const r = await call(first(), { ip: '203.0.113.7' })
     expectError(r, 429, 'daily_cap')
     expect(r.body.resetAt).toBe('2026-10-20T13:00:00Z')

@@ -6,7 +6,8 @@ import { replacedSetSlots, type Commands } from '../commands'
 import { runRemoteCommand } from '../session'
 import type { TitleInfo } from '../api/types'
 import type { AppState, Store } from '../store'
-import { ARMOR_TYPES, buildOutfit } from './outfit'
+import { ARMOR_TYPES, armorFor, buildOutfit, CLASS_NAMES } from './outfit'
+import { tierSetName, TIERS } from './tiers'
 import { batchProblems, pairProblems } from '../identity/name-rules'
 import { FAMOUS_NAMES } from '../identity/famous-names'
 
@@ -87,30 +88,105 @@ export function createHostedTools(deps: ToolDeps): (name: string, input: Input, 
   // tools hold it to it (benchmarked 2026-10-19).
   let callsFor: number | undefined
   let calls: Record<string, number> = {}
+  // Set IDs search_sets returned in the running command: Nova guesses set IDs from the tier list
+  // otherwise (benchmarked 2026-10-20).
+  let foundSets = new Set<number>()
+  // Item IDs search_items or build_outfit returned in the running command: Nova put guessed IDs in compare,
+  // 18832 Brutality Blade for Sulfuras (benchmarked 2026-10-23).
+  let foundItems = new Set<number>()
+  // Slots equip_item filled in the running command: build_outfit leaves them, so a named item survives it.
+  let namedSlots = new Set<string>()
+  // Whether start cleared the screen in the running command.
+  let freshStart = false
+  // Whether the running command dressed the main character, so it is part of the lineup asked for.
+  let mainDressed = false
   // The command of the tool call running now (runHostedCommand numbers them).
   let current: number | undefined
+  const forCommand = () => {
+    if (current !== callsFor) { callsFor = current; calls = {}; foundSets = new Set(); foundItems = new Set(); namedSlots = new Set(); freshStart = false; mainDressed = false }
+  }
   const callCount = (name: string) => {
-    const id = current
-    if (id !== callsFor) { callsFor = id; calls = {} }
+    forCommand()
     return (calls[name] = (calls[name] ?? 0) + 1)
   }
+  const checkFound = (setId: unknown) => {
+    forCommand()
+    if (!foundSets.has(int(setId) ?? NaN)) throw new ToolError(`Set ${setId} is not one search_sets returned. Find the set with search_sets first; never guess set IDs.`)
+  }
+  const found = <T extends { itemId: number }>(items: T[]): T[] => {
+    forCommand()
+    for (const i of items) foundItems.add(i.itemId)
+    return items
+  }
+  // An item on screen came from an earlier command's search, so it needs no new one.
+  const checkItem = (itemId: unknown) => {
+    forCommand()
+    const id = int(itemId) ?? NaN
+    const { look } = store.get()
+    const onScreen = [look.items, ...look.compare.map((c) => c.items ?? {})].some((items) => Object.values(items).includes(id))
+    if (!foundItems.has(id) && !onScreen) throw new ToolError(`Item ${itemId} is not one search_items returned. Find the item with search_items first; never guess item IDs.`)
+  }
+  // A class and tier name one set, found by name like search_sets would, so it counts as found.
+  const tierSet = async (cls: unknown, tier: unknown): Promise<number> => {
+    const name = tierSetName(String(cls ?? ''), String(tier ?? ''))
+    if (!name) throw new ToolError(`No tier set for "${cls}" at tier "${tier}". Tiers: ${TIERS.map((t) => `T${t}`).join(', ')}; classes: ${CLASS_NAMES.join(', ')}.`)
+    const set = (await deps.sets()).find((s) => s.name === name)
+    if (!set) throw new ToolError(`${name} is not in this build's sets.`)
+    forCommand()
+    foundSets.add(set.setId)
+    return set.setId
+  }
+  // "Orc male", for the notes about who stands beside the main character.
+  const named = (cs: { race: number; sex: number }[]) =>
+    cs.map((c) => `${store.get().characters?.races.find((r) => r.race === c.race)?.name ?? `race ${c.race}`} ${c.sex === 1 ? 'female' : 'male'}`)
 
   const tools: Record<string, (a: Input) => Promise<Record<string, unknown>>> = {
+    // The API makes every command that may change the look begin here. A new look starts from one character
+    // in no gear, so the last command's side-by-side characters and outfit don't linger (2026-10-21); the
+    // race, customization and name stay, for the model to change if asked.
+    async start(a) {
+      const fresh = a.new_look === true
+      forCommand()
+      freshStart = fresh
+      if (fresh) {
+        // clear_all isn't on the remote command channel; it takes off the gear, the animation and the
+        // side-by-side characters.
+        deps.cmd.clear_all()
+        await deps.settle?.()
+      }
+      // The races come with it: the model called list_characters for their IDs on most commands.
+      const races = (store.get().characters?.races ?? []).map((r) => ({ race: r.race, name: r.name, classes: r.classes.map((c) => c.name) }))
+      return { new_look: fresh, races, look: await command('get_look', {}) }
+    },
     async search_items(a) {
       const armor = list(a.armor, ARMOR_TYPES, 'armor type')
       const weapons = list(a.weapon, WEAPONS, 'weapon type')
       const hands = list(a.hands, HANDS, 'hands')
       const quality = int(a.quality)
-      const page = searchItemsIn(await deps.catalog(), {
-        q: typeof a.query === 'string' ? a.query : a.query === undefined || a.query === null ? undefined : String(a.query),
+      const q = typeof a.query === 'string' ? a.query : a.query === undefined || a.query === null ? undefined : String(a.query)
+      const limit = clamp(int(a.limit) ?? 20, 1, 50)
+      const catalog = await deps.catalog()
+      const filters = {
         slots: typeof a.slot === 'string' && a.slot ? [a.slot.toLowerCase()] : undefined,
         qualities: quality === undefined ? undefined : [quality],
         minLevel: int(a.min_level), maxLevel: int(a.max_level), armor, weapons, hands,
         newInForever: a.new_in_forever === true || a.new_in_forever === 'true',
-        limit: clamp(int(a.limit) ?? 20, 1, 50),
-        includeInternal: false,
-      })
-      return { total: page.total, items: page.items.map(summary) }
+      }
+      const search = (loose: boolean, filtered: boolean) => searchItemsIn(catalog, { q, limit, includeInternal: false, loose, ...(filtered ? filters : {}) })
+      const page = search(false, true)
+      if (page.total || !q?.trim()) return { total: page.total, items: found(page.items).map(summary) }
+      // The user's wording ("green iron helmet" for Green Iron Helm) or a wrong filter (leather for a mail
+      // helm) hid an item they named (2026-10-21), so each gets a second try, saying what was relaxed.
+      const tries: [boolean, boolean, string][] = [
+        [true, true, 'Nothing matched the exact name, so these are close names with those filters.'],
+        [false, false, 'Nothing matched the name with those filters, so these match the name alone.'],
+        [true, false, 'Nothing matched the exact name or those filters, so these are close names without the filters.'],
+      ]
+      for (const [loose, filtered, note] of tries) {
+        const r = search(loose, filtered)
+        if (r.total) return { total: r.total, items: found(r.items).map(summary), note: `${note} Use one only if it is the item the user named.` }
+      }
+      return { total: 0, items: [] }
     },
 
     async search_sets(a) {
@@ -119,6 +195,8 @@ export function createHostedTools(deps: ToolDeps): (name: string, input: Input, 
         limit: clamp(int(a.limit) ?? 10, 1, 20),
         includeInternal: false,
       })
+      forCommand()
+      for (const s of page.sets) foundSets.add(s.setId)
       return {
         total: page.total,
         sets: page.sets.map((s) => ({
@@ -129,6 +207,8 @@ export function createHostedTools(deps: ToolDeps): (name: string, input: Input, 
     },
 
     async equip_set(a) {
+      if (a.setId === undefined && a.class !== undefined) a = { ...a, setId: await tierSet(a.class, a.tier) }
+      checkFound(a.setId)
       const setId = int(a.setId)
       const set = (await deps.sets()).find((s) => s.setId === setId)
       if (!set || !set.pieces.length) throw new ToolError(`Set ${a.setId} is not in the catalog, or has no piece that can be shown. Use search_sets to find a set ID.`)
@@ -136,6 +216,7 @@ export function createHostedTools(deps: ToolDeps): (name: string, input: Input, 
       // By default, take off pieces of the set worn before in slots this set does not fill (McpTools.EquipSet).
       const clear = a.replace === false ? [] : replacedSetSlots(store.get().look.items, items, new Set(await deps.setPieces()))
       const look = await command('equip_items', { items, clear })
+      mainDressed = true
       const catalog = await deps.catalog()
       const skipped = set.skipped.map((s) => ({ itemId: s.itemId, name: catalog.find((i) => i.itemId === s.itemId)?.name ?? null, reason: s.reason }))
       return { set: set.name, skipped, look }
@@ -144,18 +225,33 @@ export function createHostedTools(deps: ToolDeps): (name: string, input: Input, 
     async build_outfit(a) {
       const level = int(a.level)
       if (level === undefined || level < 1 || level > 60) throw new ToolError('level must be 1 to 60.')
-      const armor = typeof a.armor === 'string' && a.armor.trim() ? a.armor.trim().toLowerCase() : undefined
+      // A class decides the armor, whatever armor the model passed: it put leather on warlocks (2026-10-21).
+      let armor = typeof a.armor === 'string' && a.armor.trim() ? a.armor.trim().toLowerCase() : undefined
+      const className = typeof a.class === 'string' && a.class.trim() ? a.class : undefined
+      if (className) {
+        armor = armorFor(className, level)
+        if (!armor) throw new ToolError(`Unknown class "${a.class}". Use one of: ${CLASS_NAMES.join(', ')}.`)
+      }
       if (armor && !ARMOR_TYPES.includes(armor)) throw new ToolError(`Unknown armor type "${a.armor}". Use cloth, leather, mail or plate.`)
       const weapons = list(a.weapons, WEAPONS, 'weapon type')
-      const outfit = buildOutfit(await deps.catalog(), { level, armor, weapons })
-      const picked = Object.entries(outfit.items)
+      const outfit = buildOutfit(await deps.catalog(), { level, armor, weapons, className })
+      // forCommand runs in callCount, so namedSlots belongs to this command.
+      callCount('build_outfit')
+      // A ranged weapon takes off both hands and a hand weapon the ranged one, so either would undo a named weapon.
+      const keeps = (slot: string) => namedSlots.has(slot)
+        || (slot === 'ranged' && (namedSlots.has('mainhand') || namedSlots.has('offhand')))
+        || ((slot === 'mainhand' || slot === 'offhand') && namedSlots.has('ranged'))
+      const kept = Object.keys(outfit.items).filter(keeps)
+      const picked = Object.entries(outfit.items).filter(([slot]) => !keeps(slot))
       const items = Object.fromEntries(picked.map(([slot, i]) => [slot, {
         itemId: i.itemId, name: i.name, requiredLevel: i.requiredLevel ?? null, quality: i.quality, armor: i.armor ?? null, weapon: i.weapon ?? null, hands: i.hands ?? null,
         newInForever: i.newInForever ?? false,
       }]))
       // Equip it on the main character, as the hosted tool list says; an empty outfit changes nothing.
+      found(picked.map(([, i]) => i))
       const look = picked.length ? await command('equip_items', { items: picked.map(([slot, i]) => ({ slot, itemId: i.itemId })) }) : undefined
-      return { level, items, missing: outfit.missing, ...(look ? { look } : {}) }
+      if (look) mainDressed = true
+      return { level, armor: armor ?? null, items, missing: outfit.missing, ...(kept.length ? { kept } : {}), ...(look ? { look } : {}) }
     },
 
     async list_characters() {
@@ -249,26 +345,97 @@ export function createHostedTools(deps: ToolDeps): (name: string, input: Input, 
       return { identity: store.get().look.identity ?? {} }
     },
     list_animations: () => command('list_animations', {}),
-    equip_item: (a) => command('equip_item', { slot: a.slot, itemId: int(a.itemId) }),
+    async equip_item(a) {
+      // An item goes in its own slot: the model put a bow in the main hand, and the app dropped it.
+      const own = (await deps.catalog()).find((i) => i.itemId === int(a.itemId))?.slot
+      if (own) a = { ...a, slot: own }
+      checkItem(a.itemId)
+      const r = await command('equip_item', { slot: a.slot, itemId: int(a.itemId) })
+      forCommand()
+      mainDressed = true
+      if (typeof a.slot === 'string') namedSlots.add(a.slot.toLowerCase())
+      return r
+    },
     unequip: (a) => command('unequip', { slot: a.slot }),
     async set_character(a) {
-      const again = callCount('set_character') > 1
+      // Nova switched the main character once per race named and then added every race with compare, so
+      // "an orc and an undead side by side" showed three characters (2026-10-21). The first race named
+      // stays the main character; a note didn't stop it, so a second switch is refused.
+      if (callCount('set_character') > 1) {
+        const now = named([store.get().look])[0]
+        throw new ToolError(`The main character is already ${now} in this command. Add the other races with compare, each with its own items or setId.`)
+      }
       const r = await command('set_character', { race: int(a.race), sex: int(a.sex) })
-      // Switching race once per set leaves only the last one showing.
-      return again ? { ...r, note: 'The main character changed race again. To show several races at once, keep one main character and add the others with compare, each with its own setId.' } : r
+      // Nova leaves the old lineup standing beside a new main character unless told (benchmarked 2026-10-20).
+      const beside = store.get().look.compare
+      return beside.length ? { ...r, besideIt: named(beside), note: 'These still stand beside the main character. If the user named only this race, call compare with an empty list; if they named others, call compare with those.' } : r
     },
     async compare(a) {
-      const characters = Array.isArray(a.characters) ? a.characters as Input[] : []
+      const given = Array.isArray(a.characters) ? a.characters as Input[] : []
+      for (const c of given) for (const id of Object.values(c?.items && typeof c.items === 'object' ? c.items : {})) checkItem(id)
+      // A tier names the set: { class, tier } becomes its setId.
+      const characters: Input[] = []
+      for (const c of given) {
+        if (c?.tier === undefined || c.setId !== undefined) { characters.push(c); continue }
+        const { tier, class: cls, ...rest } = c
+        characters.push({ ...rest, setId: await tierSet(cls, tier) })
+      }
+      for (const c of characters) if (c?.setId !== undefined) checkFound(c.setId)
       // A set by ID saves the model copying each piece's item ID; its own items go on top.
       const all = characters.some((c) => c?.setId !== undefined) ? await deps.sets() : []
-      const list = characters.map((c) => {
+      // A level (and class) dresses the character in that outfit, by build_outfit's rules: the model had no
+      // way to dress a side-by-side character and spent its steps equipping the main one (2026-10-21).
+      const catalog = characters.some((c) => c?.level !== undefined) ? await deps.catalog() : []
+      const dressed = characters.map((c) => {
+        const level = int(c?.level)
+        if (level === undefined) return c
+        if (level < 1 || level > 60) throw new ToolError('level must be 1 to 60.')
+        const cls = typeof c.class === 'string' && c.class.trim() ? c.class : undefined
+        const armor = cls ? armorFor(cls, level) : undefined
+        if (cls && !armor) throw new ToolError(`Unknown class "${c.class}". Use one of: ${CLASS_NAMES.join(', ')}.`)
+        const outfit = buildOutfit(catalog, { level, armor, className: cls })
+        const { level: _l, class: _c, ...rest } = c
+        return { ...rest, items: { ...Object.fromEntries(Object.entries(outfit.items).map(([slot, i]) => [slot, i.itemId])), ...(c.items as object ?? {}) } }
+      })
+      let list = dressed.map((c) => {
         if (c?.setId === undefined) return c
         const set = all.find((s) => s.setId === int(c.setId))
         if (!set || !set.pieces.length) throw new ToolError(`Set ${c.setId} is not in the catalog, or has no piece that can be shown. Use search_sets to find a set ID.`)
         const { setId: _, ...rest } = c
         return { ...rest, items: { ...Object.fromEntries(set.pieces.map((p) => [p.slot, p.item.itemId])), ...(c.items as object ?? {}) } }
       })
-      return command('compare', { characters: list })
+      // After a fresh start the main character is a leftover, so the first character named becomes it, as the
+      // instructions ask: "compare an undead and an orc warlock" had put both beside it (2026-10-21). A main
+      // character this command dressed is part of the lineup, so it stays (2026-10-23).
+      forCommand()
+      let promoted = false
+      if (freshStart && !calls.set_character && !mainDressed && list.length) {
+        const [first, ...others] = list
+        callCount('set_character')
+        await command('set_character', { race: int(first?.race), sex: int(first?.sex) })
+        const own = first?.items as Record<string, unknown> | undefined
+        if (own && Object.keys(own).length) await command('equip_items', { items: Object.entries(own).map(([slot, itemId]) => ({ slot, itemId: int(itemId) })) })
+        list = others
+        promoted = true
+      }
+      // A copy of the main character (same race, sex and outfit) shows the same look twice, so it's left out.
+      const main = store.get().look
+      const sameItems = (items: unknown) => {
+        const own = (items ?? main.items) as Record<string, unknown>
+        const keys = new Set([...Object.keys(own), ...Object.keys(main.items)])
+        return [...keys].every((k) => int(own[k]) === (main.items as Record<string, number | undefined>)[k])
+      }
+      const others = list.filter((c) => !(int(c?.race) === main.race && int(c?.sex) === main.sex && sameItems(c?.items)))
+      const copies = list.length - others.length
+      const before = main.compare
+      const r = await command('compare', { characters: a.add === true ? [...before, ...others] : others })
+      const notes = promoted ? ['The first character became the main character; the others stand beside it.'] : []
+      if (copies) notes.push(`Left out ${copies === 1 ? 'a copy' : `${copies} copies`} of the main character: it already shows. Pass compare only the other characters.`)
+      // A replaced lineup is easy to miss when the user asked to add one (benchmarked 2026-10-20).
+      const kept = named(store.get().look.compare)
+      const removed = a.add === true ? [] : named(before).filter((n) => !kept.includes(n))
+      if (removed.length) notes.push('compare replaced these. If the user asked to add a character, call compare again with add true.')
+      return { ...r, ...(removed.length ? { removed } : {}), ...(notes.length ? { note: notes.join(' ') } : {}) }
     },
     set_animation: (a) => command('set_animation', { name: a.name }),
 

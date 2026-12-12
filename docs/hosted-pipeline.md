@@ -30,11 +30,12 @@ Under the output folder:
 | `{product}/current.json` | the build the site shows |
 | `{product}/{build}/manifest.json` | counts, and what failed to convert |
 | `{product}/{build}/characters.json` | races and every base look |
+| `{product}/{build}/forms.json` | druid forms per race, their colors, and each form model's animations |
 | `{product}/{build}/catalog.json`, `sets.json` | the item catalog and sets, for search in the browser; items Forever added carry `newInForever` |
 | `{product}/{build}/notable.json` | notable sets per race and class, new-in-Forever sets last |
 | `{product}/{build}/set-pieces.json` | every item that is a piece of some set |
 | `{product}/{build}/spells.json` | the Spell picker: each class's five spells (`Catalog/spell-picks.json`) with their ranks, cast time and visual kits (animation and effect models per event), from `SpellCatalog`; a pick that's missing or whose ranks look different fails the bake |
-| `{product}/{build}/popular-weapons.json` | the Weapons tab: `all` (no class) and each class ID, ending with the weapons Forever added (IDs above Classic Era's 246062), from `Catalog/popular-weapons.json`; a bad ID, or one made for other classes, fails the bake |
+| `{product}/{build}/popular-weapons.json` | the Weapons tab: `all` (no class) and each class ID, from `Catalog/popular-weapons.json`, ending with every rare or epic weapon, shield and held item Forever added (`newInForever`), highest item level first, read from the catalog; a bad ID in the list, or one made for other classes, fails the bake |
 | `{product}/{build}/titles.json`, `names.json` | titles and the random-name lists |
 | `{product}/{build}/items/{itemId}.json` | the item resolved for every race, sex and body kind |
 | `{product}/{build}/v{N}/models/{fdid}.glb`, `.json` | converted models |
@@ -49,7 +50,8 @@ so it stays beside the build. `current.json` moves only after the count check pa
 
 The site offers a chosen list of animations (`BundleBaker.AnimationList`), because every animation
 would add about 1.7 GB per build. Only Classic animations count (`AnimationNames.IsClassic`): the HD
-bodies also carry retail's, which the app never offers.
+bodies also carry retail's, which the app never offers. `AnimationNames.Offered` also drops the Undead
+female's StealthStand, whose data carries her weapons away from her hands.
 
 ## Run it from a local install
 
@@ -58,7 +60,7 @@ Reads local files only; no network.
 ```sh
 dotnet build importer/src/Altrobe.Server
 dotnet importer/src/Altrobe.Server/bin/Debug/net10.0/Altrobe.Server.dll bake \
-  --out bundle --install "/Applications/World of Warcraft" --product wow_classic_beta \
+  --out bundle --install "/Applications/World of Warcraft" --product wowf \
   --limit-items 5 --limit-sets 2
 ```
 
@@ -84,7 +86,7 @@ npm --prefix web run test:e2e:static # one browser check against the bundle
 
 `ALTROBE_BUNDLE_DIR` points the dev server at another bundle folder. At build time,
 `VITE_ALTROBE_BUNDLE_URL` (default `/bundle`) says where the site fetches the bundle from, and
-`VITE_ALTROBE_PRODUCT` (default `wow_classic_beta`) which product folder it reads. CI sets it from the
+`VITE_ALTROBE_PRODUCT` (default `wowf`) which product folder it reads. CI sets it from the
 `BUNDLE_PRODUCT` repository variable ([deployment.md](deployment.md#switching-products)).
 
 ## The count check
@@ -100,7 +102,7 @@ then switches the site to it. It runs the AWS CLI with whatever credentials it f
 locally, the deploy role in CI. It writes to AWS, so run it with `--dry-run` first.
 
 ```sh
-npm run publish:bundle -- --product wow_classic_beta --profile <profile> --dry-run
+npm run publish:bundle -- --product wowf --profile <profile> --dry-run
 ```
 
 Add `--prune` to delete every build folder but the new build and the one it replaced, after the
@@ -111,8 +113,9 @@ nothing is pruned. The dry run still reads the bucket, to show what would be del
 `AltrobeSite` outputs ([deployment.md](deployment.md)); `--bundle` defaults to `output/bundle`. In
 order, it:
 
-1. Syncs `{product}/{build}/` to the bucket.
-2. Uploads files over 10,000,000 bytes gzipped with `Content-Encoding: gzip`
+1. Syncs `{product}/{build}/` to the bucket, except the files step 2 uploads.
+2. Uploads every `.glb` and every file over 10,000,000 bytes gzipped with `Content-Encoding: gzip`:
+   it gzips them into a staging folder and syncs that, one sync per content type
    ([deployment.md](deployment.md#publishing-a-bundle) says why).
 3. Uploads `{product}/current.json`, so the site moves to the build only once every file is there.
 4. Invalidates `/{product}/current.json` in CloudFront.
@@ -141,9 +144,6 @@ the open one. A bake took 21 minutes and peaked at 8.3 GB of disk on 2026-10-13 
 5.2 GB of cache), under the 14 GB a standard GitHub-hosted Linux runner has. If builds outgrow it,
 move the bake to CodeBuild through CDK.
 
-The same workflow's `launch-watch` job opens an issue when Forever's builds reach a public product, so
-the site can move off the beta ([deployment.md](deployment.md#switching-products)).
-
 ## Run it from Blizzard's CDN
 
 This downloads several GB from Blizzard's public CDN. It asks the version service for the product's
@@ -159,7 +159,7 @@ A full bake is about 3 GB, with about 5 GB of download cache; a rerun with the c
 
 ```sh
 dotnet importer/src/Altrobe.Server/bin/Debug/net10.0/Altrobe.Server.dll bake \
-  --out bundle --cdn --product wow_classic_beta --region us --cache bake-cache
+  --out bundle --cdn --product wowf --region us --cache bake-cache
 ```
 
 `--versions-file <file>` uses a saved version-service answer instead of asking the service.
@@ -170,6 +170,23 @@ Encrypted files are skipped.
 Items the game files leave unnamed get Classic names from cmangos classic-db (`ClassicItemNames`);
 `catalog.json` marks them `nameSource: "cmangos"` and carries the GPL-3.0 credit. See
 [THIRD_PARTY_NOTICES.md](../THIRD_PARTY_NOTICES.md).
+
+## Retail customization defaults
+
+Forever's HD bodies are retail's meshes, so they carry pieces (the female Tauren's headdress,
+necklace and flower, nose rings, earrings) for which Forever deleted the customization option. For
+each body, a geoset group that some retail option controls but no Forever option does takes retail's
+default choice, read from `importer/src/Altrobe.Core/Resolve/retail-defaults.json` (`RetailDefaults`).
+Bodies retail lacks (the SD bodies, Skyborne) keep the hand-written hidden groups in `LookResolver`.
+The `retail-defaults` command writes the file from a local install with both Forever and retail
+(`wow`); the bake never reads retail. The file in the repository comes from Forever 1.60.1.71139
+against retail 12.1.7.71240. `ALTROBE_INTEGRATION=1 dotnet test` (from `importer/`) recomputes it and fails if it
+is stale.
+
+```sh
+dotnet importer/src/Altrobe.Server/bin/Debug/net10.0/Altrobe.Server.dll retail-defaults \
+  --out importer/src/Altrobe.Core/Resolve/retail-defaults.json
+```
 
 ## New-in-Forever sets
 

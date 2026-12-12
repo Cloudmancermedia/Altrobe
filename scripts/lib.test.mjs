@@ -4,8 +4,6 @@ import { mkdtempSync, mkdirSync, rmSync, utimesSync, writeFileSync } from 'node:
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import {
-  foreverLaunchProducts,
-  publicProducts,
   buildFromVersions,
   buildsToPrune,
   isNewBuild,
@@ -137,17 +135,23 @@ test('desktop package: one file for every OS, the manifest stamped with the vers
   assert.deepEqual(stampManifest({ name: 'altrobe', version: '0.0.0' }, '0.2.0-beta.1'), { name: 'altrobe', version: '0.2.0-beta.1' })
 })
 
-test('publishPlan syncs the build, gzips files CloudFront will not compress, then switches current.json last', () => {
+test('publishPlan syncs the build, gzips every model and files CloudFront will not compress, then switches current.json last', () => {
   const plan = publishPlan({
     bundleDir: '/b', product: 'wow_classic_beta', bucket: 'assets-bucket', distribution: 'E123',
     current: { build: '1.60.1.70245', path: '1.60.1.70245/' },
-    files: [{ path: 'catalog.json', size: 4_200_000 }, { path: 'v2/anims/1/2.glb', size: 12_000_000 }, { path: 'items/9.json', size: 10_000_000 }],
+    files: [
+      { path: 'catalog.json', size: 4_200_000 }, { path: 'v2/anims/1/2.glb', size: 12_000_000 }, { path: 'items/9.json', size: 10_000_000 },
+      { path: 'v2/models/5.glb', size: 300_000 }, { path: 'v2/textures/1.png', size: 2_000_000 }, { path: 'items/big.json', size: 11_000_000 },
+    ],
   })
-  assert.deepEqual(plan.map((s) => s.kind), ['sync', 'gzip', 'current', 'invalidate'])
-  const [sync, gzip, current, invalidate] = plan
-  assert.deepEqual(sync.args, ['s3', 'sync', join('/b', 'wow_classic_beta', '1.60.1.70245'), 's3://assets-bucket/wow_classic_beta/1.60.1.70245', '--exclude', 'v2/anims/1/2.glb'])
-  assert.equal(gzip.file, join('/b', 'wow_classic_beta', '1.60.1.70245', 'v2/anims/1/2.glb'))
-  assert.deepEqual(gzip.args, ['s3', 'cp', '{gz}', 's3://assets-bucket/wow_classic_beta/1.60.1.70245/v2/anims/1/2.glb', '--content-encoding', 'gzip', '--content-type', 'model/gltf-binary'])
+  assert.deepEqual(plan.map((s) => s.kind), ['sync', 'gzip', 'gzip', 'current', 'invalidate'])
+  const [sync, json, glb, current, invalidate] = plan
+  assert.deepEqual(sync.args, ['s3', 'sync', join('/b', 'wow_classic_beta', '1.60.1.70245'), 's3://assets-bucket/wow_classic_beta/1.60.1.70245', '--exclude', '*.glb', '--exclude', 'items/big.json'])
+  assert.equal(json.from, join('/b', 'wow_classic_beta', '1.60.1.70245'))
+  assert.deepEqual(json.files, ['items/big.json'])
+  assert.deepEqual(json.args, ['s3', 'sync', '{stage}', 's3://assets-bucket/wow_classic_beta/1.60.1.70245', '--content-encoding', 'gzip', '--content-type', 'application/json'])
+  assert.deepEqual(glb.files, ['v2/anims/1/2.glb', 'v2/models/5.glb'])
+  assert.deepEqual(glb.args, ['s3', 'sync', '{stage}', 's3://assets-bucket/wow_classic_beta/1.60.1.70245', '--content-encoding', 'gzip', '--content-type', 'model/gltf-binary'])
   assert.deepEqual(current.args, ['s3', 'cp', join('/b', 'wow_classic_beta', 'current.json'), 's3://assets-bucket/wow_classic_beta/current.json', '--content-type', 'application/json'])
   assert.deepEqual(invalidate.args, ['cloudfront', 'create-invalidation', '--distribution-id', 'E123', '--paths', '/wow_classic_beta/current.json'])
 })
@@ -209,30 +213,4 @@ test('prunePlan removes each build folder recursively, with the profile when giv
   ])
   assert.deepEqual(prunePlan({ bucket: 'b', product: 'p', builds: ['1.2'], profile: 'x' })[0].args.slice(-2), ['--profile', 'x'])
   assert.throws(() => prunePlan({ bucket: 'b', product: 'p', builds: ['..'] }), /not a build/)
-})
-
-const SUMMARY = `Product!STRING:0|Seqn!DEC:4|Flags!STRING:0
-## seqn = 4078275
-wow|4019522|cdn
-wow|4078210|
-wow_anniversary|4075844|
-wow_classic|4075855|
-wow_classic_beta|4075842|
-wow_classic_era|4075854|
-wow_classic_era_ptr|4075847|
-wow_classic_titan|4075845|
-wow_cn_beta|4075858|
-wowdev2|4075269|
-wowf|4075843|`
-
-test('public products are the wow_ ones that are not a beta, PTR or China product', () => {
-  assert.deepEqual(publicProducts(SUMMARY), ['wow_anniversary', 'wow_classic', 'wow_classic_era', 'wow_classic_titan'])
-})
-
-test('a public product on a 1.60 build, other than the one we publish, is Forever going live', () => {
-  const today = [{ product: 'wow_classic', version: '5.5.4.70268' }, { product: 'wow_classic_era', version: '1.15.9.70003' }]
-  assert.deepEqual(foreverLaunchProducts(today, 'wow_classic_beta'), [])
-  const launch = [...today, { product: 'wow_classic_forever', version: '1.60.2.71000' }]
-  assert.deepEqual(foreverLaunchProducts(launch, 'wow_classic_beta'), ['wow_classic_forever'])
-  assert.deepEqual(foreverLaunchProducts(launch, 'wow_classic_forever'), [])
 })

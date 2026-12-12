@@ -14,7 +14,7 @@ All in one AWS account, in us-east-1 (CloudFront needs its certificate there).
 | `AltrobeCi` | GitHub's OIDC provider and three roles: `altrobe-github-diff` (read only, any branch or pull request in the repository), `altrobe-github-deploy` (only jobs in the `production` environment) and `altrobe-github-publish` (workflows on `main`, no approval; the bundle bucket and the asset distribution only) |
 | `AltrobeSite` | the certificate for `altrobe.com`, `www.altrobe.com` and `assets.altrobe.com`; a private bucket and CloudFront distribution for the web app (www redirects to the apex; browsers keep the hashed files under `static/` for a year and recheck `index.html` on every visit); a private bucket and distribution for the game bundles at `assets.altrobe.com`; DNS records; the web app's files; the `/api/*` route to the prompt box's API |
 | `AltrobePrompt` | the hosted prompt box's API (below): the Lambda, API Gateway, the counters table, the kill switch, its secrets, and an SSM parameter with the API's hostname that `AltrobeSite` reads for its `/api/*` route. It deploys before `AltrobeSite`, and alone with `npx cdk deploy AltrobePrompt` |
-| `AltrobeBudget` | a $50-a-month cost budget that counts only resources tagged `project=altrobe` (every stack above carries the tag), emailing at 80% of actual spend and 100% of forecast spend. A second budget, $100 a month, counts the account's Bedrock spend; past it, a budget action denies the prompt API `bedrock:InvokeModel`. It exists only when an alert address is set; see below. |
+| `AltrobeBudget` | a $50-a-month cost budget that counts only resources tagged `project=altrobe` (every stack above carries the tag), emailing at 80% of actual spend and 100% of forecast spend. A second budget, $300 a month, counts the account's Bedrock spend; past it, a budget action denies the prompt API `bedrock:InvokeModel`. It also holds the prompt box's CloudWatch alarms, which email the same address. It exists only when an alert address is set; see below. |
 
 All three roles trust the repository's immutable OIDC subject (the token's `sub` claim, such as
 `repo:Cloudmancermedia@52295078/Altrobe@1426387099:environment:production`, plus `aud`). GitHub gives
@@ -91,6 +91,10 @@ seen the tag. Until then it reports no spend. To deploy it locally, set the addr
 environment: `ALTROBE_BUDGET_EMAIL=you@example.com npx cdk deploy AltrobeBudget --profile <profile>`
 (**WRITE OPERATION**).
 
+The prompt box's alarms go to an SNS topic, `Altrobe prompt box`. After the first deploy that creates it, AWS
+emails the alert address once to confirm the subscription; no alarm email arrives until that link is
+clicked. The alarms are item 8 under "Limits" in [hosted-prompt-box.md](hosted-prompt-box.md#limits).
+
 ### The prompt box
 
 `AltrobePrompt` holds the hosted prompt box's API ([hosted-prompt-box.md](hosted-prompt-box.md)):
@@ -127,7 +131,7 @@ CloudFormation only rewrites the parameter when its template value changes). **W
 aws ssm put-parameter --name /altrobe/prompt/switch --value off --overwrite --profile <profile>
 ```
 
-Set it back to `on` to reopen. The global $10 daily cap and the per-IP limit reset at 13:00 UTC on
+Set it back to `on` to reopen. The global $25 daily cap and the per-IP limit reset at 13:00 UTC on
 their own. If the Bedrock budget action has fired, the policy `altrobe-prompt-deny-bedrock` stays on
 the Lambda's role until the action is reversed, after the cause is understood. **WRITE OPERATION:**
 
@@ -139,6 +143,37 @@ aws budgets execute-budget-action --account-id <account> --budget-name altrobe-b
 
 The Lambda logs one JSON line per request (outcome, step, tool names, tokens, cost), never the IP
 address, the typed text or tool content.
+
+### Traffic
+
+Cloudflare Web Analytics counts visits and page views on altrobe.com (`web/src/analytics.ts`). It
+works without Cloudflare's proxy, through a script the site loads, and Cloudflare says it collects no
+personal data ([about](https://developers.cloudflare.com/web-analytics/about/)). Ad blockers stop the
+script, so it undercounts. The local app never loads it.
+
+To turn it on, add the site in the Cloudflare dashboard (Analytics & Logs, Web Analytics, "Add a
+site", hostname `altrobe.com`, manual JS snippet), copy the token from the snippet, set it as the
+repository variable `CF_ANALYTICS_TOKEN`, then merge or run "Deploy". The About dialog says visits are
+counted whenever the token is set. Unset the variable and deploy to stop. The numbers are in the
+same Web Analytics page.
+
+Cloudflare doesn't log query strings, so UTM tags are lost, and app links (Reddit, X, Discord) often
+send no referrer. To tell channels apart, give each post its own path: any path that isn't a file
+loads the app (CloudFront answers missing files with `index.html`), and the beacon reports the path
+the visitor landed on. Checked on the live site on 2026-10-21: `altrobe.com/reddit` reported
+`location` `https://altrobe.com/reddit`. Use short paths: `/r` (Reddit), `/x` (X), `/yt` (YouTube),
+`/li` (LinkedIn), `/dc` (Discord) and `/hn` (Hacker News), or one per post (`/r1`, `/r2`), and filter
+by path in the dashboard. Avoid `/l`, `/api`, `/static`, `/og` and `/shared`, which the site uses: a
+`/l/` path is a share link. The path stays in the address bar,
+so a visitor who copies it from there passes the tag on; the Copy link button gives a clean `/l/`
+link.
+
+Shared looks count on their own: the `/l/<look>` preview page (`infra/functions/look-preview.js`)
+sends people on to `/shared/<site>#look=...`, where `<site>` is the host the link was opened from
+(`reddit.com`, `discord.com`), or to `/shared` when the browser sends no Referer, as apps often don't.
+The preview page sends no referrer onward, so the arrival counts as a visit from outside rather than a
+click inside altrobe.com. The beacon runs with `"spa": false`, so a page view is a page load; the
+app's address changes on every look change and would otherwise count as page views.
 
 ## How CI deploys
 
@@ -168,7 +203,10 @@ commit SHA; Dependabot keeps the pins current.
   jobs, CodeQL and dependency review), and block force pushes and deletion. Leave required approvals
   at zero: GitHub doesn't let an author approve their own pull request, and only the maintainer has
   write access, so nobody else can merge. `CODEOWNERS` still requests the maintainer's review on
-  other people's pull requests.
+  other people's pull requests. The Repository admin role may bypass the ruleset for pull requests
+  only (bypass mode "pull_request", added 2026-10-21), so a stuck or broken check (GitHub's Windows
+  runners stalled once) doesn't block a merge: `gh pr merge <n> --merge --admin`. It still can't push
+  to `main` directly. Remove the bypass once other people merge code.
 - **Code security:** turn on the dependency graph (the dependency review workflow fails without it),
   secret scanning with push protection, Dependabot alerts, Dependabot
   security updates, and private vulnerability reporting ([SECURITY.md](SECURITY.md) points reporters
@@ -193,28 +231,24 @@ deletes builds older than the previous one. See
 on `main` (sub `...:ref:refs/heads/main`), so whatever merges to `main` can write the bundle bucket;
 it can't assume the CDK roles or touch the web app's distribution.
 
-CloudFront compresses only files between 1 KB and 10 MB. The publish step must gzip larger files
-itself (such as `catalog.json` and big models) and upload them with `Content-Encoding: gzip`.
+CloudFront compresses only files between 1 KB and 10 MB, and never `model/gltf-binary`. The publish
+step gzips larger files (such as `catalog.json`) and every `.glb` itself, and uploads them with
+`Content-Encoding: gzip`; a gzipped model is about 45% of its original size.
 
 ## Switching products
 
-The site shows one product, set by the `BUNDLE_PRODUCT` repository variable (unset means
-`wow_classic_beta`, Forever's beta). `publish.yml` bakes and publishes that product, and `deploy.yml`
-builds the web app to read it (`VITE_ALTROBE_PRODUCT`).
+The site shows one product, set by the `BUNDLE_PRODUCT` repository variable (unset means `wowf`,
+Forever since its launch; the beta was `wow_classic_beta`). `publish.yml` bakes and publishes that
+product, and `deploy.yml` builds the web app to read it (`VITE_ALTROBE_PRODUCT`). To switch:
 
-When Forever launches, its beta closes and the game moves to a public product, whose name we only
-learn on the day. `publish.yml`'s `launch-watch` job checks every six hours
-(`scripts/find-forever-launch.mjs`). When a public product, one named `wow_*` that isn't a beta, PTR
-or China product, reaches Forever's 1.60 builds, it opens the issue "Forever is live on a public
-product". To switch:
-
-1. Set the variable to the product the issue names:
-   `gh variable set BUNDLE_PRODUCT --repo Cloudmancermedia/Altrobe --body <product>`.
+1. Set the variable: `gh variable set BUNDLE_PRODUCT --repo Cloudmancermedia/Altrobe --body <product>`.
 2. Run "Publish bundle" from the Actions tab and wait for it to finish. It bakes the new product
-   into `{product}/` on the bundle bucket (about 25 minutes), and leaves the beta's folder alone.
-3. Run "Deploy" from the Actions tab on `main`. The web app then reads the new
-   product.
-4. Open altrobe.com: the header shows the new product and build. Close the issue.
+   into `{product}/` on the bundle bucket (about 25 minutes), and leaves the old product's folder
+   alone.
+3. Run "Deploy" from the Actions tab on `main`. The web app then reads the new product.
+4. Open altrobe.com: the header shows the new product and build.
 
 Publish before deploying: a web app that points at a product with nothing published shows "Altrobe
-could not load its game data".
+could not load its game data". Every push to `main` deploys, so a merge that changes the default
+product in `deploy.yml` or `web/src/api/client.ts` moves the site at once. Publish the new product
+first, or cancel the deploy that the merge starts and run "Deploy" once the publish has finished.

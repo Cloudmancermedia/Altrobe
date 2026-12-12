@@ -1,32 +1,36 @@
 import { useEffect, useState } from 'react'
 import { getSpells } from '../api/client'
-import type { CharactersResponse, ModelSet, SpellInfo } from '../api/types'
-import { commands, store } from '../app-state'
-import { useStore } from '../store'
-import { useBaseLook, useItemSubclass } from '../hooks'
+import type { AnimationInfo, CharactersResponse, ModelSet, SpellInfo } from '../api/types'
+import { commands, useEditing } from '../app-state'
+import { useAnimations, useBaseLook, useForms, useItemSubclass } from '../hooks'
 import { animationPresets } from '../presets'
-import { ANIMATION_GROUPS, animationGroup, animationLabel, animationOrder, pickCharacter, racesByFaction, sexLabel, type Faction } from '../labels'
-import { VIEWS, type Look } from '../look/look'
-import { panelOptions } from '../viewer/customize'
+import { ANIMATION_GROUPS, animationGroup, animationLabel, animationOrder, FORM_LABELS, formChoiceLabel, formGroups, pickCharacter, racesByFaction, sexLabel, type Faction } from '../labels'
+import { VIEWS, type Form, type Look } from '../look/look'
+import { formChoiceFor } from '../viewer/form'
+import { companionChoices, panelOptions } from '../viewer/customize'
+import { EditingNote } from './Items'
 
 const FACTION_LABELS: Record<Faction, string> = { alliance: 'Alliance', horde: 'Horde', neutral: 'Other' }
 
-export function CharacterPicker({ characters, race, sex, models, onChange, idPrefix }: {
-  characters: CharactersResponse; race: number; sex: number; models: ModelSet
-  onChange: (race: number, sex: 0 | 1, models: ModelSet) => void; idPrefix: string
+export function CharacterPicker({ characters, race, sex, models, form, onChange, idPrefix }: {
+  characters: CharactersResponse; race: number; sex: number; models: ModelSet; form?: Form
+  onChange: (race: number, sex: 0 | 1, models: ModelSet, form?: Form) => void; idPrefix: string
 }) {
   const r = characters.races.find((x) => x.race === race)
   const s = r?.sexes.find((x) => x.sex === sex)
+  const forms = useForms()
   return (
     <div className="picker">
       <label htmlFor={`${idPrefix}-race`}>Race</label>
       <select
         id={`${idPrefix}-race`}
-        value={race}
+        // A form's option is "cat:4"; a race's body is its ID.
+        value={form ? `${form}:${race}` : race}
         onChange={(e) => {
-          const next = characters.races.find((x) => x.race === Number(e.target.value))!
+          const [f, id] = e.target.value.includes(':') ? e.target.value.split(':') : [undefined, e.target.value]
+          const next = characters.races.find((x) => x.race === Number(id))!
           const p = pickCharacter(next, sex, models)
-          if (p) onChange(next.race, p.sex, p.models)
+          if (p) onChange(next.race, p.sex, p.models, f as Form | undefined)
         }}
       >
         {racesByFaction(characters.races).map((g) => (
@@ -37,8 +41,15 @@ export function CharacterPicker({ characters, race, sex, models, onChange, idPre
             })}
           </optgroup>
         ))}
+        {forms && formGroups(characters.races, forms.forms).map((g) => (
+          <optgroup key={g.form} label={g.label}>
+            {g.races.map((x) => <option key={x.race} value={`${g.form}:${x.race}`}>{x.name} {FORM_LABELS[g.form]}</option>)}
+          </optgroup>
+        ))}
       </select>
 
+      {/* A form has no sex or model set to pick. */}
+      {!form && <>
       <span className="label">Sex</span>
       <div className="segmented" role="radiogroup" aria-label="Sex">
         {([0, 1] as const).map((v) => {
@@ -63,19 +74,22 @@ export function CharacterPicker({ characters, race, sex, models, onChange, idPre
           </button>
         ))}
       </div>
+      </>}
     </div>
   )
 }
 
 export function CharacterPanel({ characters, look }: { characters: CharactersResponse; look: Look }) {
-  const race = characters.races.find((r) => r.race === look.race)
-  const animations = useStore(store, (s) => s.animations)
+  const editing = useEditing().look
+  const race = characters.races.find((r) => r.race === editing.race)
+  const animations = useAnimations(editing) ?? []
   return (
     <section className="panel" aria-labelledby="character-heading">
       <h2 id="character-heading">Character</h2>
-      <CharacterPicker characters={characters} race={look.race} sex={look.sex} models={look.models} idPrefix="main"
-        onChange={(r, s, m) => commands.set_character(r, s, m)} />
-      {race && race.classes.length > 0 && (
+      <EditingNote verb="Editing" />
+      <CharacterPicker characters={characters} race={editing.race} sex={editing.sex} models={editing.models} form={editing.form} idPrefix="main"
+        onChange={(r, s, m, f) => commands.edit.set_character(r, s, m, f)} />
+      {race && race.classes.length > 0 && !editing.form && (
         <p className="muted small">Classes: {race.classes.map((c) => c.name).join(', ')}</p>
       )}
       <div className="picker">
@@ -84,10 +98,14 @@ export function CharacterPanel({ characters, look }: { characters: CharactersRes
           {VIEWS.map((v) => <option key={v} value={v}>{v[0].toUpperCase() + v.slice(1)}</option>)}
         </select>
       </div>
+      <div className="actions">
+        <button type="button" className="auto-rotate" aria-pressed={!!editing.autoRotate} onClick={() => commands.edit.set_auto_rotate(!editing.autoRotate)}
+          title="Turn slowly, a full turn every 30 seconds; off, back to the front. Dragging still turns the view.">Auto-rotate</button>
+      </div>
       {animations.length > 0 && (
         <div className="picker">
           <label htmlFor="anim">Animation</label>
-          <select id="anim" value={look.anim ?? 'Stand'} onChange={(e) => commands.set_animation(e.target.value)}>
+          <select id="anim" value={editing.anim ?? 'Stand'} onChange={(e) => commands.edit.set_animation(e.target.value, animations)}>
             {ANIMATION_GROUPS.map((group) => {
               const inGroup = animations.filter((a) => animationGroup(a.name) === group)
                 .sort((x, y) => animationOrder(x.name) - animationOrder(y.name) || animationLabel(x.name).localeCompare(animationLabel(y.name)))
@@ -100,24 +118,25 @@ export function CharacterPanel({ characters, look }: { characters: CharactersRes
           </select>
         </div>
       )}
-      <AnimationPresets look={look} />
+      <AnimationPresets look={editing} animations={animations} />
       <SpellPicker characters={characters} look={look} />
     </section>
   )
 }
 
-/** One-click animations for every character. The playing one shows pressed; pressing it again stands. */
-function AnimationPresets({ look }: { look: Look }) {
-  const animations = useStore(store, (s) => s.animations)
+/** One-click animations for the edited character. The playing one shows pressed; pressing it again stands. */
+function AnimationPresets({ look, animations }: { look: Look; animations: AnimationInfo[] }) {
   const subclass = useItemSubclass(look.items.mainhand, look.race, look.sex, look.models)
-  const presets = animationPresets(animations, subclass)
+  const rangedSubclass = useItemSubclass(look.items.ranged, look.race, look.sex, look.models)
+  const presets = animationPresets(animations, subclass, rangedSubclass, look.form)
   if (!presets.length) return null
   return (
     <div className="actions presets" role="group" aria-label="Quick animations">
       {presets.map((p) => {
-        const on = look.anim === p.animation
+        // Stand is on when nothing else plays; pressing any pressed button stands.
+        const on = p.animation === 'Stand' ? !look.anim || look.anim === 'Stand' : look.anim === p.animation
         return (
-          <button key={p.animation} type="button" aria-pressed={on} onClick={() => commands.set_animation(on ? 'Stand' : p.animation)}>
+          <button key={p.animation} type="button" aria-pressed={on} onClick={() => commands.edit.set_animation(on ? 'Stand' : p.animation, animations)}>
             {p.label}
           </button>
         )
@@ -152,20 +171,24 @@ function SpellPicker({ characters, look }: { characters: CharactersResponse; loo
   )
 }
 
-export function CustomizationPanel({ look }: { look: Look }) {
+export function CustomizationPanel() {
+  const look = useEditing().look
   const changed = Object.keys(look.custom).length > 0
-  const baseLook = useBaseLook(look.race, look.sex, look.models)
+  const baseLook = useBaseLook(look.race, look.sex, look.models, !look.form)
+  if (look.form) return <FormColorPanel look={look} />
   if (!baseLook) return null
+  // Checked against the edited character's own options, which differ by race and sex.
+  const choices = baseLook.options ?? null
   const options = panelOptions(baseLook)
 
   return (
     <section className="panel" aria-labelledby="custom-heading">
       <h2 id="custom-heading">Customization</h2>
       <div className="actions">
-        <button type="button" onClick={() => commands.randomize_customization()} title="Pick a random choice for every option">
+        <button type="button" onClick={() => commands.edit.randomize_customization(choices)} title="Pick a random choice for every option">
           <span aria-hidden="true">🎲</span> Randomize
         </button>
-        <button type="button" onClick={() => commands.reset_customization()} disabled={!changed}>Reset to defaults</button>
+        <button type="button" onClick={() => commands.edit.reset_customization()} disabled={!changed}>Reset to defaults</button>
       </div>
       {options.map((o) => {
         const value = look.custom[String(o.optionId)] ?? o.defaultChoiceId ?? o.choices[0].choiceId
@@ -176,7 +199,12 @@ export function CustomizationPanel({ look }: { look: Look }) {
             <label htmlFor={id}>{o.name}</label>
             <div className="choice">
               {current?.swatch && <span className="swatch" style={{ background: current.swatch }} aria-hidden="true" />}
-              <select id={id} value={value} onChange={(e) => commands.set_customization(o.optionId, Number(e.target.value))}>
+              <select id={id} value={value} onChange={(e) => {
+                const choiceId = Number(e.target.value)
+                commands.edit.set_customization(o.optionId, choiceId, choices)
+                // A tattoo or face paint pattern shows only in a color; one in no color gets the first.
+                for (const [opt, pick] of Object.entries(companionChoices(choices ?? [], look.custom, o.optionId, choiceId))) commands.edit.set_customization(Number(opt), pick, choices)
+              }}>
                 {o.choices.map((c, i) => (
                   <option key={c.choiceId} value={c.choiceId}>
                     {c.name || `#${i + 1}`}{c.choiceId === o.defaultChoiceId ? ' (default)' : ''}
@@ -187,6 +215,24 @@ export function CustomizationPanel({ look }: { look: Look }) {
           </div>
         )
       })}
+    </section>
+  )
+}
+
+/** A druid form's one customization: its color, which can be the Classic model. */
+function FormColorPanel({ look }: { look: Look }) {
+  const forms = useForms()
+  const found = forms && formChoiceFor(forms, look)
+  if (!found) return null
+  return (
+    <section className="panel" aria-labelledby="custom-heading">
+      <h2 id="custom-heading">Customization</h2>
+      <div className="picker">
+        <label htmlFor="form-color">Color</label>
+        <select id="form-color" value={found.choice.choiceId} onChange={(e) => commands.edit.set_form_color(Number(e.target.value))}>
+          {found.look.choices.map((c) => <option key={c.choiceId} value={c.choiceId}>{formChoiceLabel(c, found.look.defaultChoiceId)}</option>)}
+        </select>
+      </div>
     </section>
   )
 }

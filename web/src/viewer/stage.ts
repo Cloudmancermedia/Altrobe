@@ -7,12 +7,16 @@ import * as THREE from 'three'
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js'
 import type { View } from '../look/look'
 import type { Character } from './character'
-import { apparentHeight, boxSkull, nameSize, plateAnchor, screenPoint } from './nameplate'
+import { frameDistance } from './framing'
+import { apparentHeight, boxSkull, clearanceFor, nameSize, plateAnchor, screenPoint } from './nameplate'
 
 // How far the camera starts from a character, in character heights, and how far above the middle of the
 // character it aims: room above the head for the name, which sits there at a fixed height.
-const FRAME_DISTANCE = 2.5
 const FRAME_LIFT = 0.12
+
+// Auto-rotate's speed in OrbitControls' units: given the frame time, 2 is one full turn every 30 seconds,
+// slow enough to look the character over.
+export const AUTO_ROTATE_SPEED = 2
 
 // The page background (--bg in index.css), a touch lighter so the character stands out.
 const BACKGROUND = 0x0b2636
@@ -23,6 +27,7 @@ export class StageView {
   readonly controls: OrbitControls
   readonly element: HTMLElement
   character: Character | null = null
+  autoRotate = false
   /** The nameplate element to keep over the character's head, if it has one. */
   nameplate: HTMLElement | null = null
   /** Where the nameplate's bottom goes, from the skull in the character's first animated frame, frozen so it never bobs. */
@@ -55,13 +60,10 @@ export class StageView {
     const c = this.character
     if (!c) return
     const size = c.box.getSize(new THREE.Vector3()), center = c.box.getCenter(new THREE.Vector3())
-    // Far enough to fit the height, and in a narrow cell (five or six side by side) the width too.
-    // Models face +X, so the side-to-side width is the Z extent; the box is the bare body, so allow a
-    // little more for shoulder pads.
     const r = this.element.getBoundingClientRect()
     const aspect = r.width > 0 && r.height > 0 ? r.width / r.height : this.camera.aspect
     const tanH = Math.tan(THREE.MathUtils.degToRad(this.camera.fov) / 2) * aspect
-    const d = Math.max(size.y * FRAME_DISTANCE, (size.z * 1.25 / 2) / tanH)
+    const d = frameDistance(size, view, tanH, c.form)
     center.y += size.y * FRAME_LIFT
     this.controls.target.copy(center)
     // WoW models face +X, which stays +X after the Y-up conversion, so look from +X.
@@ -93,7 +95,7 @@ export class StageView {
     if (c) {
       // The render loop has animated the character once before this runs, so the skull is where the
       // head really is in its pose, hunched or not. Taken once, then kept.
-      this.plateAt ??= plateAnchor(c.skull() ?? boxSkull(c.box))
+      this.plateAt ??= plateAnchor(c.skull() ?? boxSkull(c.box), clearanceFor(c.race, c.sex))
       // Sized from how tall the character looks at the camera's distance, the same for every race at the
       // default framing (frame() fits the box), following the zoom and the view's size. The distance, not
       // the box's height on screen, so the name keeps its size when the camera looks down or up.
@@ -162,7 +164,10 @@ export class Stage {
       if (!this.paused) v.character?.update(dt)
       v.camera.aspect = r.width / r.height
       v.camera.updateProjectionMatrix()
-      v.controls.update()
+      v.controls.autoRotate = v.autoRotate
+      v.controls.autoRotateSpeed = AUTO_ROTATE_SPEED
+      // The frame time keeps the turn the same speed on every screen; without it, it turns once a frame.
+      v.controls.update(dt)
       // After the camera moves, and while paused too, so billboards follow orbiting.
       v.character?.faceCamera(v.camera)
       renderer.setViewport(left, bottom, r.width, r.height)

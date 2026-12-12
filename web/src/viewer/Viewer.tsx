@@ -15,9 +15,18 @@ export interface ViewerCell {
   main: boolean
   /** The character's own outfit; without it, the cell wears the look's main outfit. */
   outfit?: Pick<Look, 'items' | 'hide'>
+  /** Its weapons put away, and one-handers on the back rather than the hip. */
+  sheathed?: boolean
+  sheatheOnBack?: boolean
   /** Customization choices for this cell's body model. The main cell uses the look's own. */
   custom?: Record<string, number>
-  /** The nameplate over the head and the tooltip lines (the first is the name). Main character only. */
+  /** The animation this character plays; none stands. */
+  anim?: string
+  /** A spell (any rank's ID) this character casts in place of `anim` (Phase 3 — Spell Casts Spec). */
+  spell?: number
+  /** Turning slowly; when it stops, the view goes back to the look's camera view. */
+  autoRotate?: boolean
+  /** The nameplate over the head and the tooltip lines (the first is the name). */
   identity?: { plate: { name: string; guild?: string; pvp: boolean } | null; tooltip: string[]; pvp: boolean; tooltipMode: TooltipMode }
 }
 
@@ -28,10 +37,13 @@ interface ViewerProps {
   onNotices: (cellKey: string, notices: string[]) => void
   onResolved?: (items: ResolvedItem[]) => void
   onStage?: (stage: Stage | null) => void
+  /** The character the panels edit, by position (0 the main one); clicking a view picks it. */
+  selected?: number
+  onSelect?: (index: number) => void
 }
 
 /** Hosts the shared three.js stage and one view per character. */
-export function Viewer({ cells, look, itemSpeed, onNotices, onResolved, onStage }: ViewerProps) {
+export function Viewer({ cells, look, itemSpeed, onNotices, onResolved, onStage, selected = 0, onSelect }: ViewerProps) {
   const canvasRef = useRef<HTMLCanvasElement>(null)
   const [stage, setStage] = useState<Stage | null>(null)
 
@@ -48,8 +60,9 @@ export function Viewer({ cells, look, itemSpeed, onNotices, onResolved, onStage 
     <div className="stage">
       <canvas ref={canvasRef} className="stage-canvas" aria-hidden="true" />
       <div className={`stage-grid count-${cells.length}`}>
-        {stage && cells.map((c) => (
-          <StageCell key={c.key} stage={stage} cell={c} count={cells.length} look={look} itemSpeed={itemSpeed} onNotices={onNotices} onResolved={onResolved} />
+        {stage && cells.map((c, i) => (
+          <StageCell key={c.key} stage={stage} cell={c} count={cells.length} look={look} itemSpeed={itemSpeed} onNotices={onNotices} onResolved={onResolved}
+            selected={cells.length > 1 && i === selected} onSelect={cells.length > 1 && onSelect ? () => onSelect(i) : undefined} />
         ))}
       </div>
     </div>
@@ -64,9 +77,10 @@ const assets = (build: string): AssetUrls => ({
 
 type CellState = { key: string; state: 'ready' | 'error' }
 
-function StageCell({ stage, cell, count, look, itemSpeed, onNotices, onResolved }: {
+function StageCell({ stage, cell, count, look, itemSpeed, onNotices, onResolved, selected, onSelect }: {
   stage: Stage; cell: ViewerCell; count: number; look: Look; itemSpeed?: number
   onNotices: ViewerProps['onNotices']; onResolved: ViewerProps['onResolved']
+  selected: boolean; onSelect?: () => void
 }) {
   const ref = useRef<HTMLDivElement>(null)
   const plateRef = useRef<HTMLDivElement>(null)
@@ -91,11 +105,11 @@ function StageCell({ stage, cell, count, look, itemSpeed, onNotices, onResolved 
     return () => { view.nameplate = null }
   }, [view, plate])
 
-  const specKey = `${cell.spec.race}:${cell.spec.sex}:${cell.spec.models}`
+  const specKey = `${cell.spec.race}:${cell.spec.sex}:${cell.spec.models}:${cell.spec.form ?? ''}:${cell.spec.formChoice ?? ''}`
   // Only what changes the dressed result; camera moves do not rebuild the character.
   const worn = cell.outfit ?? look
   const custom = cell.main ? look.custom : cell.custom ?? {}
-  const outfitKey = JSON.stringify([worn.items, worn.hide, custom, cell.main ? look.build : null, look.anim ?? null, look.spell ?? null, look.sheathed ?? false, look.sheatheOnBack ?? false])
+  const outfitKey = JSON.stringify([worn.items, worn.hide, custom, cell.main ? look.build : null, cell.anim ?? null, cell.spell ?? null, cell.sheathed ?? false, cell.sheatheOnBack ?? false])
   const loadKey = `${specKey}|${outfitKey}|${itemSpeed}`
   const state = done?.key === loadKey ? done.state : 'loading'
 
@@ -103,19 +117,19 @@ function StageCell({ stage, cell, count, look, itemSpeed, onNotices, onResolved 
     if (!view) return
     let cancelled = false
     ;(async () => {
-      const prepared = await prepareCharacter(cell.spec, { ...look, items: worn.items, hide: worn.hide, custom }, cell.main)
+      const prepared = await prepareCharacter(cell.spec, { ...look, items: worn.items, hide: worn.hide, sheathed: cell.sheathed, sheatheOnBack: cell.sheatheOnBack, custom }, cell.main)
       if (cancelled) return
       onResolved?.(prepared.resolved)
       // The look names an animation; each character plays it if its body model has it, else stands.
       const animNotices: string[] = []
       const animations = prepared.baseLook.animations ?? []
-      let anim = look.anim ? animations.find((a) => a.name.toLowerCase() === look.anim!.toLowerCase()) : undefined
-      if (look.anim && !anim) animNotices.push(`${cell.label} has no ${look.anim} animation; it stands`)
+      let anim = cell.anim ? animations.find((a) => a.name.toLowerCase() === cell.anim!.toLowerCase()) : undefined
+      if (cell.anim && !anim) animNotices.push(`${cell.label} has no ${cell.anim} animation; it stands`)
       // A spell holds its cast pose with its effect models (Phase 3 — Spell Casts Spec, Step 1).
       let spellModels: Awaited<ReturnType<typeof getSpells>>[number]['kits'][number]['models'] = []
-      if (look.spell) {
-        const spell = (await getSpells().catch(() => [])).find((s) => s.spellId === look.spell || s.ranks.includes(look.spell!))
-        if (!spell) animNotices.push(`spell ${look.spell} is not in this build's spell list`)
+      if (cell.spell) {
+        const spell = (await getSpells().catch(() => [])).find((s) => s.spellId === cell.spell || s.ranks.includes(cell.spell!))
+        if (!spell) animNotices.push(`spell ${cell.spell} is not in this build's spell list`)
         else {
           // A hunter shot plays the ranged attack for the weapon worn: a bow (subclass 2) or a gun or crossbow.
           const ranged = prepared.resolved.find((r) => r.itemId === worn.items.ranged)
@@ -143,6 +157,18 @@ function StageCell({ stage, cell, count, look, itemSpeed, onNotices, onResolved 
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [view, loadKey])
 
+  // Stopping auto-rotate reframes the view, as a fresh page load does.
+  const turning = !!cell.autoRotate
+  const wasTurning = useRef(turning)
+  useEffect(() => {
+    if (!view) return
+    view.autoRotate = turning
+    // frame() updates the controls itself, so they stop first or it turns one frame's worth past the front.
+    view.controls.autoRotate = turning
+    if (wasTurning.current && !turning) view.frame(camViewRef.current)
+    wasTurning.current = turning
+  }, [view, turning])
+
   // A new camera view, or a new cell size when characters are added or removed, frames again. The
   // frame after layout has the new size.
   useEffect(() => {
@@ -151,15 +177,24 @@ function StageCell({ stage, cell, count, look, itemSpeed, onNotices, onResolved 
     return () => cancelAnimationFrame(id)
   }, [view, camView, count])
 
+  // A click picks the character; a drag turns the camera, so a press that moves is no click.
+  const press = useRef<{ x: number; y: number } | null>(null)
   return (
     <div
       ref={ref}
-      className="stage-cell"
+      className={`stage-cell${selected ? ' selected' : ''}`}
       tabIndex={0}
       role="img"
-      aria-label={`${cell.label} in ${cell.outfit ? 'its own' : 'the current'} outfit. Drag to turn, scroll to zoom, arrow keys to pan.`}
+      aria-label={`${cell.label} in ${cell.outfit ? 'its own' : 'the current'} outfit${selected ? ', selected for editing' : ''}. Drag to turn, scroll to zoom, arrow keys to pan${onSelect ? ', Enter to edit this character' : ''}.`}
       data-cell={cell.key}
       data-state={state}
+      onPointerDown={(e) => { press.current = { x: e.clientX, y: e.clientY } }}
+      onPointerUp={(e) => {
+        const p = press.current
+        press.current = null
+        if (p && Math.hypot(e.clientX - p.x, e.clientY - p.y) < 5) onSelect?.()
+      }}
+      onKeyDown={(e) => { if (e.key === 'Enter') onSelect?.() }}
     >
       <span className="cell-label">{cell.label}</span>
       {plate && (

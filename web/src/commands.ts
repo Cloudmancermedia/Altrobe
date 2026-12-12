@@ -5,8 +5,8 @@
 import type { AnimationInfo, CharactersResponse, CustomizationOption, ItemSearchQuery, ItemSearchResult, ModelSet, TitleInfo } from './api/types'
 import { describeCharacter, identitySummary, wornSets, type DescribeSet } from './identity/describe'
 import {
-  MAX_COMPARE, MAX_LABEL, MODEL_SETS, VIEWS, canonicalLook, normalizeLook, readIdentity, shareUrl,
-  type CompareCharacter, type Identity, type Look, type View,
+  FORMS, MAX_COMPARE, MAX_LABEL, MODEL_SETS, VIEWS, canonicalLook, normalizeLook, readIdentity, shareUrl,
+  type CompareCharacter, type Form, type Identity, type Look, type View,
 } from './look/look'
 import { randomCustomization } from './viewer/customize'
 import { isSlotName, type SlotName } from './viewer/dress'
@@ -23,6 +23,9 @@ export interface CompareInput {
   items?: Record<string, number>
   hide?: string[]
   custom?: Record<string, number>
+  identity?: Identity
+  anim?: string
+  autoRotate?: boolean
 }
 
 const isId = (x: unknown): x is number => Number.isInteger(x) && (x as number) > 0
@@ -53,14 +56,56 @@ export function setPieceSlots(items: Look['items'], setPieces: ReadonlySet<numbe
   return (Object.entries(items) as [SlotName, number][]).filter(([, id]) => setPieces.has(id)).map(([slot]) => slot)
 }
 
+/**
+ * The character the panels edit, as a look of its own: 0 is the main character, n the nth side-by-side
+ * one, in the main outfit when it has none. The name and the side-by-side list belong to the main one.
+ */
+export function characterLook(look: Look, index: number): Look {
+  const c = index > 0 ? look.compare[index - 1] : undefined
+  if (!c) return look
+  const { identity: _, anim: mainAnim, sheathed: mainSheathed, sheatheOnBack: mainOnBack, autoRotate: mainRotate, form: _f, formChoice: _c, ...rest } = look
+  const anim = c.anim ? (c.anim === 'Stand' ? undefined : c.anim) : mainAnim
+  const sheathed = ownSheathing(c) ? c.sheathed : mainSheathed, onBack = ownSheathing(c) ? c.sheatheOnBack : mainOnBack
+  const autoRotate = ownSheathing(c) ? c.autoRotate : mainRotate
+  return {
+    ...rest, race: c.race, sex: c.sex, models: c.models, custom: c.custom ?? {}, items: c.items ?? look.items, hide: c.items ? c.hide ?? [] : look.hide, compare: [],
+    ...(c.form ? { form: c.form } : {}), ...(c.formChoice ? { formChoice: c.formChoice } : {}),
+    ...(c.identity ? { identity: c.identity } : {}), ...(anim ? { anim } : {}), ...(sheathed ? { sheathed } : {}), ...(onBack ? { sheatheOnBack: onBack } : {}), ...(autoRotate ? { autoRotate } : {}),
+  }
+}
+
+/** Whether a side-by-side character sheathes and auto-rotates on its own: once its outfit or its animation is its own. */
+export function ownSheathing(c: CompareCharacter): boolean {
+  return !!(c.items || c.anim)
+}
+
+/** Drops a character's own sheathing and auto-rotate once neither its outfit nor its animation is its own. */
+function bindSheathing(c: CompareCharacter): CompareCharacter {
+  if (ownSheathing(c)) return c
+  const next = { ...c }
+  delete next.sheathed
+  delete next.sheatheOnBack
+  delete next.autoRotate
+  return next
+}
+
 export const transitions = {
-  equipItem(look: Look, slot: string, itemId: number): Result {
+  /**
+   * @param inventoryTypeOf  an item's inventory type when known (17 two-hand). Without it the two-hander
+   *   rule is left to the viewer, which hides the off hand but keeps it in the look.
+   */
+  equipItem(look: Look, slot: string, itemId: number, inventoryTypeOf?: (itemId: number) => number | undefined): Result {
     if (!isSlotName(slot)) return { error: `unknown slot "${slot}"` }
     if (!isId(itemId)) return { error: `not an item ID: ${itemId}` }
     // A character holds one kind of weapon: a ranged one takes off both hands, a hand weapon the ranged one.
     const items = { ...look.items, [slot]: itemId }
     if (slot === 'ranged') { delete items.mainhand; delete items.offhand }
     if (slot === 'mainhand' || slot === 'offhand') delete items.ranged
+    // As in the game, a two-hander takes off the off hand and an off hand takes off a two-hander. A main
+    // hand replacing a two-hander also drops an off hand left under it, so that one does not come back.
+    const twoHand = (id: number | undefined) => id !== undefined && inventoryTypeOf?.(id) === 17
+    if (slot === 'mainhand' && (twoHand(itemId) || twoHand(look.items.mainhand))) delete items.offhand
+    if (slot === 'offhand' && twoHand(look.items.mainhand)) delete items.mainhand
     return { look: { ...look, items, hide: look.hide.filter((h) => h in items) } }
   },
 
@@ -68,7 +113,7 @@ export const transitions = {
    * Several items in one change, such as the pieces of a set. `clear` empties slots first (the pieces of
    * a set being replaced; see replacedSetSlots). Other slots keep what they have.
    */
-  equipItems(look: Look, items: { slot: string; itemId: number }[], clear: string[] = []): Result {
+  equipItems(look: Look, items: { slot: string; itemId: number }[], clear: string[] = [], inventoryTypeOf?: (itemId: number) => number | undefined): Result {
     if (!Array.isArray(items) || items.length === 0) return { error: 'no items to equip' }
     let next = look
     for (const slot of clear) {
@@ -77,7 +122,7 @@ export const transitions = {
       next = r.look
     }
     for (const { slot, itemId } of items) {
-      const r = transitions.equipItem(next, slot, itemId)
+      const r = transitions.equipItem(next, slot, itemId, inventoryTypeOf)
       if (r.error !== undefined) return r
       next = r.look
     }
@@ -121,6 +166,13 @@ export const transitions = {
     return { look: next }
   },
 
+  setAutoRotate(look: Look, on: boolean): Result {
+    const next = { ...look }
+    if (on) next.autoRotate = true
+    else delete next.autoRotate
+    return { look: next }
+  },
+
   /** Sheathed hip weapons go on the back (true) or stay on the hip (false), as Forever's option allows. */
   setSheatheOnBack(look: Look, onBack: boolean): Result {
     const next = { ...look }
@@ -137,17 +189,33 @@ export const transitions = {
     return { look: next }
   },
 
-  /** Takes everything off and stops the animation. The character and its customizations stay. */
+  /** Takes everything off, stops the animation and removes the side-by-side characters. The character and its customizations stay. */
   clearAll(look: Look): Result {
-    return { look: { ...look, items: {}, hide: [], anim: undefined } }
+    return { look: { ...look, items: {}, hide: [], anim: undefined, compare: [] } }
   },
 
-  /** Customization option IDs belong to one body model, so changing race, sex or models clears them. */
-  setCharacter(look: Look, race: number, sex: number, models: ModelSet = look.models, characters?: CharactersResponse | null): Result {
+  /**
+   * Customization option IDs belong to one body model, so changing race, sex, models or form clears them.
+   * With `form`, the race's druid form shows instead of its body; a form's color is the race's own.
+   */
+  setCharacter(look: Look, race: number, sex: number, models: ModelSet = look.models, characters?: CharactersResponse | null, form?: Form): Result {
     const err = characterError(characters, race, sex, models)
     if (err) return { error: err }
-    const same = look.race === race && look.sex === sex && look.models === models
-    return { look: { ...look, race, sex: sex as 0 | 1, models, custom: same ? look.custom : {} } }
+    if (form !== undefined && !FORMS.includes(form)) return { error: `unknown form "${form}"` }
+    const same = look.race === race && look.sex === sex && look.models === models && look.form === form
+    const next: Look = { ...look, race, sex: sex as 0 | 1, models, custom: same ? look.custom : {} }
+    delete next.form
+    delete next.formChoice
+    if (form) next.form = form
+    if (form && look.formChoice && look.race === race && look.form === form) next.formChoice = look.formChoice
+    return { look: next }
+  },
+
+  /** The druid form's color, a form choice ID (FormLook.choices). */
+  setFormColor(look: Look, choiceId: number): Result {
+    if (!look.form) return { error: 'this character is not in a druid form' }
+    if (!isId(choiceId)) return { error: `not a choice ID: ${choiceId}` }
+    return { look: { ...look, formChoice: choiceId } }
   },
 
   /** `options` are the main character's, from its base look; without them only the IDs' shape is checked. */
@@ -205,6 +273,14 @@ export const transitions = {
         for (const [o, ch] of Object.entries(c.custom)) if (!isId(Number(o)) || !isId(ch)) return { error: `not an option ID and choice ID: ${o}, ${ch}` }
         entry.custom = { ...c.custom }
       }
+      if (c.identity !== undefined) {
+        const notices: string[] = []
+        const identity = readIdentity(c.identity, notices)
+        if (notices.length) return { error: notices.join('; ') }
+        if (identity) entry.identity = identity
+      }
+      if (typeof c.anim === 'string' && c.anim.trim()) entry.anim = c.anim.trim()
+      if (c.autoRotate === true) entry.autoRotate = true
       list.push(entry)
     }
     return { look: { ...look, compare: list } }
@@ -218,9 +294,107 @@ export const transitions = {
       const next = { ...c }
       delete next.items
       delete next.hide
-      return next
+      return bindSheathing(next)
     })
     return { look: { ...look, compare } }
+  },
+
+  /**
+   * Empties slots on every outfit: the main one and each side-by-side character's own. `slots` may be a
+   * function of an outfit's items, for slots that differ by outfit (its set pieces).
+   */
+  unequipEveryone(look: Look, slots: string[] | ((items: Look['items']) => string[])): Result {
+    const of = (items: Look['items']) => (typeof slots === 'function' ? slots(items) : slots)
+    const r = transitions.unequipSlots(look, of(look.items))
+    if (r.error !== undefined) return r
+    const compare: CompareCharacter[] = []
+    for (const c of look.compare) {
+      if (!c.items) { compare.push(c); continue }
+      const own = transitions.unequipSlots({ ...look, items: c.items, hide: c.hide ?? [] }, of(c.items))
+      if (own.error !== undefined) return own
+      const next: CompareCharacter = { ...c, items: own.look.items }
+      if (own.look.hide.length) next.hide = own.look.hide
+      else delete next.hide
+      compare.push(next)
+    }
+    return { look: { ...r.look, compare } }
+  },
+
+  /** Every character stands: the main animation stops and no side-by-side character keeps its own. */
+  standEveryone(look: Look): Result {
+    const next = { ...look, compare: look.compare.map((c) => { const x = { ...c }; delete x.anim; return bindSheathing(x) }) }
+    delete next.anim
+    return { look: next }
+  },
+
+  /** A side-by-side character (0-based) gets its own animation, starting from the main one. */
+  ownAnimation(look: Look, index: number): Result {
+    if (!Number.isInteger(index) || index < 0 || index >= look.compare.length) return { error: `no side-by-side character ${index + 1}` }
+    return { look: { ...look, compare: look.compare.map((c, i) => (i === index ? { ...c, anim: look.anim ?? 'Stand' } : c)) } }
+  },
+
+  /** A side-by-side character (0-based) plays the main animation again. */
+  mainAnimation(look: Look, index: number): Result {
+    if (!Number.isInteger(index) || index < 0 || index >= look.compare.length) return { error: `no side-by-side character ${index + 1}` }
+    return { look: { ...look, compare: look.compare.map((c, i) => { if (i !== index) return c; const next = { ...c }; delete next.anim; return bindSheathing(next) }) } }
+  },
+
+  /** A side-by-side character (0-based) gets a copy of the main outfit as its own, to change. */
+  ownOutfit(look: Look, index: number): Result {
+    if (!Number.isInteger(index) || index < 0 || index >= look.compare.length) return { error: `no side-by-side character ${index + 1}` }
+    const compare = look.compare.map((c, i) => (i === index
+      ? { ...c, items: { ...look.items }, ...(look.hide.length ? { hide: [...look.hide] } : {}) }
+      : c))
+    return { look: { ...look, compare } }
+  },
+
+  /**
+   * Applies a change to one character (see characterLook): 0 the main one, n the nth side-by-side one. A
+   * change to the gear of a character in the main outfit gives it its own; the main outfit stays.
+   */
+  editCharacter(look: Look, index: number, change: (character: Look) => Result): Result {
+    if (index === 0) return change(look)
+    const c = Number.isInteger(index) && index > 0 ? look.compare[index - 1] : undefined
+    if (!c) return { error: `no side-by-side character ${index}` }
+    const before = characterLook(look, index)
+    const r = change(before)
+    if (r.error !== undefined) return r
+    const after = r.look
+    const next: CompareCharacter = { ...c, race: after.race, sex: after.sex, models: after.models }
+    delete next.form
+    delete next.formChoice
+    if (after.form) next.form = after.form
+    if (after.formChoice) next.formChoice = after.formChoice
+    if (Object.keys(after.custom).length) next.custom = after.custom
+    else delete next.custom
+    if (after.identity && Object.keys(after.identity).length) next.identity = after.identity
+    else delete next.identity
+    // Like the outfit: another animation on a character playing the main one gives it its own.
+    if (c.anim || after.anim !== before.anim) next.anim = after.anim ?? 'Stand'
+    let main = look
+    if (c.items || after.items !== before.items || after.hide !== before.hide) {
+      next.items = after.items
+      if (after.hide.length) next.hide = after.hide
+      else delete next.hide
+    }
+    if (ownSheathing(next)) {
+      if (after.sheathed) next.sheathed = true
+      else delete next.sheathed
+      if (after.sheatheOnBack) next.sheatheOnBack = true
+      else delete next.sheatheOnBack
+      if (after.autoRotate) next.autoRotate = true
+      else delete next.autoRotate
+    } else if (after.sheathed !== before.sheathed || after.sheatheOnBack !== before.sheatheOnBack || after.autoRotate !== before.autoRotate) {
+      // In the main outfit and animation, a character sheathes and turns with the main one.
+      main = { ...look }
+      if (after.sheathed) main.sheathed = true
+      else delete main.sheathed
+      if (after.sheatheOnBack) main.sheatheOnBack = true
+      else delete main.sheatheOnBack
+      if (after.autoRotate) main.autoRotate = true
+      else delete main.autoRotate
+    }
+    return { look: { ...main, compare: look.compare.map((x, i) => (i === index - 1 ? next : x)) } }
   },
 
   setVisibility(look: Look, slot: string, visible: boolean): Result {
@@ -283,17 +457,21 @@ export function createCommands({ store, searchItems, appUrl, titles, searchSets,
     }
     const build = store.get().status?.active?.build
     const look = build ? { ...r.look, build } : r.look
-    store.set((s) => ({ look, notices: { ...s.notices, commands: [] } }))
+    store.set((s) => ({ look, notices: { ...s.notices, commands: [] }, ...(s.selected > look.compare.length ? { selected: 0 } : {}) }))
     return { look }
   }
   const look = () => store.get().look
+  // The panels edit the character selected on screen; the prompt box and MCP commands always the main one.
+  const onSelected = (change: (character: Look) => Result) => apply(transitions.editCharacter(look(), store.get().selected, change))
   const characters = () => store.get().characters
+  // Inventory types of items seen in search results or resolved for the viewer.
+  const typeOf = (id: number) => store.get().itemInfo[id]?.inventoryType
   const allTitles = async () => (await titles?.().catch(() => undefined)) ?? []
 
   return {
     search_items: (query: ItemSearchQuery) => searchItems(query),
-    equip_item: (slot: SlotName | string, itemId: number) => apply(transitions.equipItem(look(), slot, itemId)),
-    equip_items: (items: { slot: SlotName | string; itemId: number }[], clear?: string[]) => apply(transitions.equipItems(look(), items, clear)),
+    equip_item: (slot: SlotName | string, itemId: number) => apply(transitions.equipItem(look(), slot, itemId, typeOf)),
+    equip_items: (items: { slot: SlotName | string; itemId: number }[], clear?: string[]) => apply(transitions.equipItems(look(), items, clear, typeOf)),
     unequip: (slot: SlotName | string) => apply(transitions.unequip(look(), slot)),
     set_character: (race: number, sex: number, models?: ModelSet) =>
       apply(transitions.setCharacter(look(), race, sex, models, characters())),
@@ -302,6 +480,32 @@ export function createCommands({ store, searchItems, appUrl, titles, searchSets,
     reset_customization: () => apply(transitions.resetCustomization(look())),
     compare: (list: CompareInput[]) => apply(transitions.compare(look(), list, characters())),
     wear_main_outfit: (index: number) => apply(transitions.wearMainOutfit(look(), index)),
+    own_outfit: (index: number) => apply(transitions.ownOutfit(look(), index)),
+    own_animation: (index: number) => apply(transitions.ownAnimation(look(), index)),
+    unequip_everyone: (slots: string[] | ((items: Look['items']) => string[])) => apply(transitions.unequipEveryone(look(), slots)),
+    stand_everyone: () => apply(transitions.standEveryone(look())),
+    main_animation: (index: number) => apply(transitions.mainAnimation(look(), index)),
+    /** Which character the panels edit: 0 the main one, n the nth side-by-side one. */
+    select: (index: number) => store.set({ selected: Number.isInteger(index) && index >= 0 && index <= look().compare.length ? index : 0 }),
+    /** The same changes, on the selected character. `options` are that character's, from its base look. */
+    edit: {
+      equip_item: (slot: SlotName | string, itemId: number) => onSelected((l) => transitions.equipItem(l, slot, itemId, typeOf)),
+      equip_items: (items: { slot: SlotName | string; itemId: number }[], clear?: string[]) => onSelected((l) => transitions.equipItems(l, items, clear, typeOf)),
+      unequip: (slot: SlotName | string) => onSelected((l) => transitions.unequip(l, slot)),
+      unequip_slots: (slots: (SlotName | string)[]) => onSelected((l) => transitions.unequipSlots(l, slots)),
+      set_visibility: (slot: SlotName | string, visible: boolean) => onSelected((l) => transitions.setVisibility(l, slot, visible)),
+      set_character: (race: number, sex: number, models?: ModelSet, form?: Form) => onSelected((l) => transitions.setCharacter(l, race, sex, models ?? l.models, characters(), form)),
+      set_form_color: (choiceId: number) => onSelected((l) => transitions.setFormColor(l, choiceId)),
+      set_customization: (optionId: number, choiceId: number, options: CustomizationOption[] | null) => onSelected((l) => transitions.setCustomization(l, optionId, choiceId, options)),
+      randomize_customization: (options: CustomizationOption[] | null) => onSelected((l) => transitions.randomizeCustomization(l, options)),
+      reset_customization: () => onSelected((l) => transitions.resetCustomization(l)),
+      set_identity: (change: Parameters<typeof transitions.setIdentity>[1]) => onSelected((l) => transitions.setIdentity(l, change)),
+      set_sheathed: (sheathed: boolean) => onSelected((l) => transitions.setSheathed(l, sheathed)),
+      set_auto_rotate: (on: boolean) => onSelected((l) => transitions.setAutoRotate(l, on)),
+      set_sheathe_on_back: (onBack: boolean) => onSelected((l) => transitions.setSheatheOnBack(l, onBack)),
+      /** `animations` are the selected character's, from its base look. */
+      set_animation: (name: string, animations: AnimationInfo[]) => onSelected((l) => transitions.setAnimation(l, name, animations)),
+    },
     set_visibility: (slot: SlotName | string, visible: boolean) => apply(transitions.setVisibility(look(), slot, visible)),
     set_view: (view: View | string) => apply(transitions.setView(look(), view)),
     unequip_slots: (slots: (SlotName | string)[]) => apply(transitions.unequipSlots(look(), slots)),

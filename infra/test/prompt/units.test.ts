@@ -109,7 +109,7 @@ describe('the instructions', () => {
   test('keep the tier labels, the off-topic line and every tool in the contract', () => {
     expect(SYSTEM).toContain('Warrior: T0 Battlegear of Valor, T0.5 Battlegear of Heroism, T1 Battlegear of Might, T2 Battlegear of Wrath')
     expect(SYSTEM).toContain('If the request is not about dressing, naming or showing a WoW character, do not call any tool')
-    expect(TOOL_NAMES).toEqual(['search_items', 'search_sets', 'equip_set', 'equip_item', 'unequip', 'list_characters', 'set_character', 'get_look', 'compare', 'build_outfit', 'list_animations', 'set_animation',
+    expect(TOOL_NAMES).toEqual(['start', 'search_items', 'search_sets', 'equip_set', 'equip_item', 'unequip', 'list_characters', 'set_character', 'get_look', 'compare', 'build_outfit', 'list_animations', 'set_animation',
       'list_customization', 'set_customization', 'randomize_customization', 'reset_customization', 'set_identity', 'set_view', 'suggest_names'])
     expect(SYSTEM).toContain('When the user asks for name ideas or options, call suggest_names')
     expect(SYSTEM).toContain("When a name request doesn't say the race and sex, call get_look first")
@@ -127,6 +127,17 @@ describe('the instructions', () => {
     const { readFileSync } = await import('node:fs')
     const web = readFileSync(new URL('../../../web/src/assistant/hosted-tools.ts', import.meta.url), 'utf8')
     for (const name of TOOL_NAMES) expect(web, name).toMatch(new RegExp(`\\b${name}(\\(|:)`))
+  })
+})
+
+describe('the tool result limit', () => {
+  test('matches the website, which trims each result to fit (MAX_RESULT_CHARS in web/src/assistant/hosted.ts)', async () => {
+    const { readFileSync } = await import('node:fs')
+    const { MAX_RESULT_CHARS } = await import('../../lambda/prompt/validate.js')
+    const web = readFileSync(new URL('../../../web/src/assistant/hosted.ts', import.meta.url), 'utf8')
+    const match = web.match(/export const MAX_RESULT_CHARS = ([\d_]+)/)
+    expect(match).not.toBeNull()
+    expect(Number(match![1].replaceAll('_', ''))).toBe(MAX_RESULT_CHARS)
   })
 })
 

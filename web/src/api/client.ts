@@ -1,7 +1,7 @@
 // Every request the app makes goes through this module. A build-time switch picks the backend: the
 // local server (local.ts), or in Vite's static mode (`vite build --mode static`, `npm run dev:static`)
 // a baked bundle (static.ts) for the hosted site. VITE_ALTROBE_BUNDLE_URL (default /bundle) and
-// VITE_ALTROBE_PRODUCT (default wow_classic_beta) say where the bundle is. Base looks, resolved
+// VITE_ALTROBE_PRODUCT (default wowf) say where the bundle is. Base looks, resolved
 // items and set lists never change for a build, so they are cached here whichever backend answers.
 import { readEvents } from '../assistant/events'
 import type { Backend } from './backend'
@@ -9,6 +9,7 @@ import { ApiError } from './errors'
 import { API, localBackend, rememberStatus, request } from './local'
 import { createStaticBackend } from './static'
 import { promptBoxOn } from '../assistant/prompt-flag'
+import { labelChoices } from '../viewer/customize'
 import type {
   ApiErrorBody, AssistantEvent, AssistantSettingsInput, AssistantSettingsView, AssistantTestResult, AssistantTurn, InstallRequest, ItemSearchQuery, ModelSet,
 } from './types'
@@ -17,7 +18,7 @@ export { ApiError } from './errors'
 export { rememberStatus }
 
 const staticBackend = import.meta.env.MODE === 'static'
-  ? createStaticBackend({ baseUrl: import.meta.env.VITE_ALTROBE_BUNDLE_URL || '/bundle', product: import.meta.env.VITE_ALTROBE_PRODUCT || 'wow_classic_beta' })
+  ? createStaticBackend({ baseUrl: import.meta.env.VITE_ALTROBE_BUNDLE_URL || '/bundle', product: import.meta.env.VITE_ALTROBE_PRODUCT || 'wowf' })
   : null
 const backend: Backend = staticBackend ?? localBackend
 /** The hosted site (altrobe.com), not the local app: share links there use the previewable /l/ form. */
@@ -51,7 +52,7 @@ export function clearCache() {
 }
 
 export const getBaseLook = (race: number, sex: number, models: ModelSet) =>
-  cached(`look:${race}:${sex}:${models}`, () => backend.getBaseLook(race, sex, models))
+  cached(`look:${race}:${sex}:${models}`, () => backend.getBaseLook(race, sex, models).then((look) => (look.options ? { ...look, options: labelChoices(look.options) } : look)))
 
 /** Resolved item data for one character, or null when there is none (404). */
 export const getResolvedItem = (itemId: number, race: number, sex: number, models: ModelSet) =>
@@ -72,6 +73,7 @@ export const getPopularWeapons = (classId?: number) =>
 
 /** Item IDs of every set piece, so equipping a set can replace the last one (replacedSetSlots). */
 export const getSetPieces = () => cached('set-pieces', () => backend.getSetPieces())
+export const getForms = () => cached('forms', () => backend.getForms())
 export const getTitles = () => cached('titles', () => backend.getTitles())
 export const getNames = () => cached('names', () => backend.getNames())
 

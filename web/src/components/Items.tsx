@@ -1,15 +1,15 @@
 import { useEffect, useState } from 'react'
 import { ApiError, getNotableSets, getPopularWeapons, getSetPieces, searchSets, textureUrl } from '../api/client'
 import type { ItemSearchResult, ItemSetResult, SetGroup, WeaponGroup } from '../api/types'
-import { commands, store } from '../app-state'
-import { replacedSetSlots, setPieceSlots } from '../commands'
+import { commands, store, useEditing, useFindClass } from '../app-state'
+import { characterLook, replacedSetSlots, setPieceSlots } from '../commands'
 import { classChoices } from '../identity/identity'
-import { QUALITY_NAMES, SLOT_LABELS } from '../labels'
+import { characterLabel, QUALITY_NAMES, SLOT_LABELS } from '../labels'
 import type { Look } from '../look/look'
 import { rememberItems, setNotices, useStore } from '../store'
 import { otherSlots, SLOT_ORDER, type SlotName } from '../viewer/dress'
 import { SEARCH_HINT, searchText } from './search-query'
-import { readSetPrefs, setDetails, setQuality, type SetPrefs, withoutNotable, writeSetPrefs } from './sets'
+import { mergeWeaponGroups, readSetPrefs, setDetails, setQuality, type SetPrefs, weaponView, type WeaponView, withoutNotable, writeSetPrefs } from './sets'
 
 const PAGE = 50
 
@@ -31,6 +31,7 @@ export function ItemSearch({ build }: { build: string }) {
   return (
     <section className="panel search" aria-label="Find">
       <h2>Find {mode}</h2>
+      <EditingNote verb="Equipping on" />
       <div className="segmented find-mode" role="radiogroup" aria-label="Find">
         {(['sets', 'weapons', 'items'] as const).map((m) => (
           <button key={m} type="button" role="radio" aria-checked={mode === m} onClick={() => setMode(m)}>{m}</button>
@@ -41,18 +42,31 @@ export function ItemSearch({ build }: { build: string }) {
   )
 }
 
+/** With several characters on screen, who the panel changes; clicking a character on screen picks another. */
+export function EditingNote({ verb }: { verb: string }) {
+  const { look: editing, index } = useEditing()
+  const others = useStore(store, (s) => s.look.compare.length)
+  const characters = useStore(store, (s) => s.characters)
+  if (!others) return null
+  return (
+    <p className="small editing-note">
+      {verb} <strong>{characterLabel(characters, editing.race, editing.sex, editing.models, editing.form)}</strong>{index === 0 ? ' (main)' : ''}.{' '}
+      {index > 0 && <button type="button" className="link" onClick={() => commands.select(0)}>Edit the main character</button>}
+    </p>
+  )
+}
+
 function SetSearch({ build }: { build: string }) {
   const [q, setQ] = useState('')
   const [sets, setSets] = useState<ItemSetResult[]>([])
   const [groups, setGroups] = useState<SetGroup[]>([])
   const [state, setState] = useState<'idle' | 'loading' | 'error'>('idle')
   const [prefs, setPrefsState] = useState(() => readSetPrefs(storage()))
-  const race = useStore(store, (s) => s.look.race)
+  const race = useEditing().look.race
   const characters = useStore(store, (s) => s.characters)
   const anyClass = useStore(store, (s) => s.anyClass)
   const classes = classChoices(characters, race, anyClass)
-  // The character's class (Identity panel) is the filter: one choice for both panels.
-  const classId = useStore(store, (s) => s.look.identity?.classId ?? 0)
+  const [classId, setClassId] = useFindClass()
   const browsing = q.trim() === '' && prefs.notableFirst
   const setPrefs = (next: SetPrefs) => { setPrefsState(next); writeSetPrefs(storage(), next) }
 
@@ -80,16 +94,17 @@ function SetSearch({ build }: { build: string }) {
     const pieces = s.pieces.map((p) => ({ slot: p.slot, itemId: p.itemId }))
     let clear: string[] = []
     if (prefs.replace) {
-      try { clear = replacedSetSlots(store.get().look.items, pieces, new Set(await getSetPieces())) } catch { /* equip without replacing */ }
+      const { look, selected } = store.get()
+      try { clear = replacedSetSlots(characterLook(look, selected).items, pieces, new Set(await getSetPieces())) } catch { /* equip without replacing */ }
     }
-    commands.equip_items(pieces, clear)
+    commands.edit.equip_items(pieces, clear)
   }
   const others = browsing ? withoutNotable(sets, groups) : sets
   return (
     <>
       <div className="search-controls">
         <input type="search" placeholder="Set name, piece name or set ID" aria-label="Search sets" value={q} onChange={(e) => setQ(e.target.value)} />
-        <select aria-label="Class" value={classId} onChange={(e) => commands.set_identity({ classId: Number(e.target.value) || null })} disabled={!browsing}>
+        <select aria-label="Class" value={classId} onChange={(e) => setClassId(Number(e.target.value))} disabled={!browsing}>
           <option value={0}>All classes</option>
           {classes.map((c) => <option key={c.classId} value={c.classId}>{c.name}</option>)}
         </select>
@@ -142,7 +157,7 @@ function storage(): Storage | null {
 function ItemRow({ build, r }: { build: string; r: ItemSearchResult }) {
   return (
     <li>
-      <button type="button" className="result" onClick={() => commands.equip_item(r.slot, r.itemId)}
+      <button type="button" className="result" onClick={() => commands.edit.equip_item(r.slot, r.itemId)}
         title={`Equip in ${SLOT_LABELS[r.slot as SlotName] ?? r.slot}`}>
         <ItemIcon build={build} fileDataId={r.iconFileDataId} quality={r.quality} />
         <span className="result-text">
@@ -154,7 +169,7 @@ function ItemRow({ build, r }: { build: string; r: ItemSearchResult }) {
         </span>
       </button>
       {otherSlots(r).map((slot) => (
-        <button key={slot} type="button" className="link small" onClick={() => commands.equip_item(slot, r.itemId)}
+        <button key={slot} type="button" className="link small" onClick={() => commands.edit.equip_item(slot, r.itemId)}
           title={`Equip ${r.name} in ${SLOT_LABELS[slot]}`}>
           {SLOT_LABELS[slot]}
         </button>
@@ -163,34 +178,44 @@ function ItemRow({ build, r }: { build: string; r: ItemSearchResult }) {
   )
 }
 
-/** The Weapons tab: popular weapons for the character's class (Identity panel), or a "Popular" list with no class. */
+/** The Weapons tab: popular weapons for the character's class (Identity panel), or with no class, for every class its race can be. */
 function PopularWeapons({ build }: { build: string }) {
-  // The lists shown and the class they are for; while the class differs, the new lists are loading.
-  const [shown, setShown] = useState<{ classId: number; groups: WeaponGroup[] } | null>(null)
-  const race = useStore(store, (s) => s.look.race)
+  // The lists shown and what they are for; while that differs, the new lists are loading.
+  const [shown, setShown] = useState<{ key: string; groups: WeaponGroup[] } | null>(null)
+  const race = useEditing().look.race
   const characters = useStore(store, (s) => s.characters)
   const anyClass = useStore(store, (s) => s.anyClass)
   const classes = classChoices(characters, race, anyClass)
-  const classId = useStore(store, (s) => s.look.identity?.classId ?? 0)
+  const [classId, setClassId] = useFindClass()
+  // All classes is every class this race can be, merged.
+  const ids = classId ? [classId] : classes.map((c) => c.classId)
+  const key = ids.join()
 
   useEffect(() => {
     let live = true
-    getPopularWeapons(classId || undefined).then((groups) => {
+    Promise.all(key.split(',').filter(Boolean).map((id) => getPopularWeapons(Number(id)))).then((lists) => {
       if (!live) return
+      const groups = mergeWeaponGroups(lists)
       rememberItems(store, groups.flatMap((g) => g.items))
-      setShown({ classId, groups })
+      setShown({ key, groups })
     }, (e) => {
       if (live) setNotices(store, 'search', [`popular weapons failed: ${e instanceof ApiError ? e.message : String(e)}`])
     })
     return () => { live = false }
-  }, [classId])
+  }, [key])
 
-  const busy = shown?.classId !== classId
-  const groups = shown?.groups ?? []
+  const busy = shown?.key !== key
+  const [view, setView] = useState<WeaponView>('classic')
+  const groups = weaponView(shown?.groups ?? [], view)
   return (
     <>
+      <div className="segmented weapon-view" role="radiogroup" aria-label="Weapons from">
+        {([['classic', 'Classic'], ['forever', 'New in Forever']] as const).map(([v, label]) => (
+          <button key={v} type="button" role="radio" aria-checked={view === v} onClick={() => setView(v)}>{label}</button>
+        ))}
+      </div>
       <div className="search-controls">
-        <select aria-label="Class" value={classId} onChange={(e) => commands.set_identity({ classId: Number(e.target.value) || null })}>
+        <select aria-label="Class" value={classId} onChange={(e) => setClassId(Number(e.target.value))}>
           <option value={0}>All classes</option>
           {classes.map((c) => <option key={c.classId} value={c.classId}>{c.name}</option>)}
         </select>
@@ -203,7 +228,7 @@ function PopularWeapons({ build }: { build: string }) {
           </div>
         ))}
       </div>
-      {!busy && groups.length === 0 && <p className="muted small">No popular weapons for this class yet.</p>}
+      {!busy && groups.length === 0 && <p className="muted small">{view === 'forever' ? 'No weapons new in Forever for this class.' : 'No popular weapons for this class yet.'}</p>}
     </>
   )
 }
@@ -284,12 +309,15 @@ function SingleItemSearch({ build }: { build: string }) {
 
 const WEAPON_SLOTS: SlotName[] = ['mainhand', 'offhand']
 
-/** Quick ways back to a bare character: set pieces, weapons, the animation, or all of them. */
+/** Quick ways back to bare characters, for everyone on screen: set pieces, weapons, the animation, or all of it. */
 export function ClearButtons({ look }: { look: Look }) {
-  const worn = Object.keys(look.items).length > 0
+  const outfits = [look.items, ...look.compare.flatMap((c) => (c.items ? [c.items] : []))]
+  const worn = outfits.some((items) => Object.keys(items).length > 0)
+  const moving = !!look.anim || look.compare.some((c) => c.anim && c.anim !== 'Stand')
   const clearSetPieces = async () => {
     try {
-      commands.unequip_slots(setPieceSlots(store.get().look.items, new Set(await getSetPieces())))
+      const pieces = new Set(await getSetPieces())
+      commands.unequip_everyone((items) => setPieceSlots(items, pieces))
     } catch (e) {
       setNotices(store, 'search', [`couldn't load the set pieces: ${e instanceof ApiError ? e.message : String(e)}`])
     }
@@ -297,9 +325,9 @@ export function ClearButtons({ look }: { look: Look }) {
   return (
     <div className="clear-buttons">
       <button type="button" disabled={!worn} onClick={clearSetPieces}>Clear set pieces</button>
-      <button type="button" disabled={!WEAPON_SLOTS.some((s) => look.items[s])} onClick={() => commands.unequip_slots(WEAPON_SLOTS)}>Clear weapons</button>
-      <button type="button" disabled={!look.anim} onClick={() => commands.set_animation('Stand')}>Clear animation</button>
-      <button type="button" disabled={!worn && !look.anim} onClick={() => commands.clear_all()}>Clear all</button>
+      <button type="button" disabled={!outfits.some((items) => WEAPON_SLOTS.some((s) => items[s]))} onClick={() => commands.unequip_everyone(WEAPON_SLOTS)}>Clear weapons</button>
+      <button type="button" disabled={!moving} onClick={() => commands.stand_everyone()}>Clear animation</button>
+      <button type="button" disabled={!worn && !moving && !look.compare.length} onClick={() => commands.clear_all()}>Clear all</button>
     </div>
   )
 }

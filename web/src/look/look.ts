@@ -8,14 +8,23 @@
 //     cam: { view: "front" | "side" | "back" | "head" },
 //     compare: [{ race, sex, models,        optional, up to 5 more characters shown side by side
 //                 items?, hide?, custom?,   an own outfit; without "items" the entry wears the main one
-//                 label? }] }
+//                 label?, identity?,        identity: its own name, title and guild, as the main one's
+//                 anim?,                    its own animation ("Stand" too); without, it plays the main one
+//                 sheathe?,                 with its own outfit or animation, weapons away: "hip" or "back"
+//                 form?, formChoice? }],    a druid form, as on the main character
+//     form: "cat" | "bear" | "travel" | "moonkin",   optional: the race's druid form instead of its body
+//     formChoice: choiceId }                optional: the form's color; without, the default color
 // A share link carries it in the URL fragment, which browsers never send to a server:
-//   /#look=<base64url(canonical JSON)>
+//   /#look=2.<base64url(card JSON)>.<base64url(deflate-raw(JSON of the rest))>
+// The card is what the link preview shows (race, sex, form, identity), left uncompressed because the preview
+// function (infra/functions/look-preview.js) cannot inflate. Links from before compression are
+// base64url(canonical JSON), which always starts "ey", and still open.
 // docs/look-format.md describes the format, including the "compare" addition.
 //
 // Loading is forgiving: unknown fields are ignored, bad entries are dropped, and every change is
 // reported as a notice. Only a look it cannot render at all (no race, sex or game) fails.
 
+import { deflateSync, inflateSync } from 'fflate'
 import type { ModelSet, ResolvedItem } from '../api/types'
 import { SLOT_NAMES, SHOULDER_SLOT_L, SHOULDER_SLOT_R, isSlotName, slotsForInventoryType, type DressState, type SlotName } from '../viewer/dress'
 
@@ -32,6 +41,8 @@ export const MAX_NAME = 24
 /** Longest guild name kept; the game's limit is 24. */
 export const MAX_GUILD = 24
 export const MAX_LEVEL = 60
+export const FORMS = ['cat', 'bear', 'travel', 'moonkin'] as const
+export type Form = (typeof FORMS)[number]
 
 /** Who the character is: shown over its head and in its tooltip. Every field is optional. */
 export interface Identity {
@@ -57,6 +68,18 @@ export interface CompareCharacter {
   hide?: SlotName[]
   /** Customization choices for this character's own body model. */
   custom?: Record<string, number>
+  /** Who this character is, over its head and in its tooltip, as the main character's identity. */
+  identity?: Identity
+  /** Its own animation, "Stand" included. Without it, the character plays the look's animation. */
+  anim?: string
+  /** With its own outfit or animation, its own sheathing; otherwise it sheathes as the main character does. */
+  sheathed?: boolean
+  sheatheOnBack?: boolean
+  /** Turning slowly, on screen only: never in a share link or saved look, so those open facing front. */
+  autoRotate?: boolean
+  /** A druid form in place of the body, and its color (a form choice ID); it shows no outfit or customizations. */
+  form?: Form
+  formChoice?: number
 }
 
 export interface Look {
@@ -80,6 +103,11 @@ export interface Look {
   sheathed?: boolean
   /** Hip weapons go on the back when sheathed, as Forever's option allows; absent means the hip. */
   sheatheOnBack?: boolean
+  /** Turning slowly, on screen only: never in a share link or saved look, so those open facing front. */
+  autoRotate?: boolean
+  /** A druid form in place of the body, and its color. The outfit stays for side-by-side characters wearing it. */
+  form?: Form
+  formChoice?: number
 }
 
 export interface LookResult {
@@ -136,6 +164,7 @@ export function normalizeLook(input: unknown, { characters }: { characters?: Kno
   else if (input.sheatheOnBack !== undefined && input.sheatheOnBack !== false) notices.push(`dropped sheatheOnBack ${JSON.stringify(input.sheatheOnBack)}: not true or false`)
   const identity = readIdentity(input.identity, notices)
   if (identity) look.identity = identity
+  Object.assign(look, readForm(input, notices, ''))
   look.custom = readCustom(input.custom, notices)
   look.items = readItems(input.items, notices)
   look.hide = readHide(input.hide, notices)
@@ -157,6 +186,16 @@ export function normalizeLook(input: unknown, { characters }: { characters?: Kno
       if (c.items !== undefined) entry.items = readItems(c.items, notices)
       if (c.hide !== undefined) entry.hide = readHide(c.hide, notices)
       if (c.custom !== undefined) entry.custom = readCustom(c.custom, notices)
+      const identity = readIdentity(c.identity, notices)
+      if (identity) entry.identity = identity
+      if (typeof c.anim === 'string' && c.anim.trim()) entry.anim = c.anim.trim().slice(0, 40)
+      else if (c.anim !== undefined) notices.push(`dropped animation ${JSON.stringify(c.anim)} in compare: not a name`)
+      Object.assign(entry, readForm(c, notices, ' in compare'))
+      const own = !!(entry.items || entry.anim)
+      if (own && (c.sheathe === 'hip' || c.sheathe === 'back')) {
+        entry.sheathed = true
+        if (c.sheathe === 'back') entry.sheatheOnBack = true
+      } else if (c.sheathe !== undefined && own) notices.push(`dropped sheathe ${JSON.stringify(c.sheathe)} in compare: not hip or back`)
       look.compare.push(entry)
     }
   }
@@ -196,6 +235,17 @@ export function readIdentity(input: unknown, notices: string[]): Identity | unde
     else notices.push(`dropped pvp ${JSON.stringify(input.pvp)}: not true or false`)
   }
   return Object.keys(out).length ? out : undefined
+}
+
+function readForm(input: Record<string, unknown>, notices: string[], where: string): Pick<Look, 'form' | 'formChoice'> {
+  const out: Pick<Look, 'form' | 'formChoice'> = {}
+  if (FORMS.includes(input.form as Form)) out.form = input.form as Form
+  else if (input.form !== undefined) notices.push(`dropped form ${JSON.stringify(input.form)}${where}: not ${FORMS.slice(0, -1).join(', ')} or ${FORMS.at(-1)}`)
+  if (out.form && input.formChoice !== undefined) {
+    if (isId(input.formChoice)) out.formChoice = input.formChoice
+    else notices.push(`dropped form color ${JSON.stringify(input.formChoice)}${where}: not a choice ID`)
+  }
+  return out
 }
 
 function readCustom(input: unknown, notices: string[]): Record<string, number> {
@@ -241,7 +291,10 @@ export function canonicalLook(look: Look, { defaults = {} }: { defaults?: Record
   if (look.cam?.view && look.cam.view !== 'front') out.cam = { view: look.cam.view }
   if (look.anim && look.anim !== 'Stand') out.anim = look.anim
   if (look.spell) out.spell = look.spell
-  if (Object.keys(custom).length) out.custom = custom
+  // A form has no customizations; its outfit stays, since side-by-side characters may wear it.
+  if (Object.keys(custom).length && !look.form) out.custom = custom
+  if (look.form) out.form = look.form
+  if (look.form && look.formChoice) out.formChoice = look.formChoice
   if (hide.length) out.hide = hide
   if (Object.keys(items).length) out.items = items
   if (look.identity && Object.keys(look.identity).length) out.identity = sortKeys({ ...look.identity })
@@ -249,12 +302,24 @@ export function canonicalLook(look: Look, { defaults = {} }: { defaults?: Record
   if (look.sheatheOnBack) out.sheatheOnBack = true
   // Order matters here (it is the order on screen), so the list is not sorted.
   if (look.compare?.length) out.compare = look.compare.map((c) => {
-    const e: Json = { models: c.models, race: c.race, sex: c.sex }
+    // HD is what a reader assumes, so it is left out: links stay short with six characters (look.test.ts).
+    const e: Json = { race: c.race, sex: c.sex }
+    if (c.models !== 'hd') e.models = c.models
     if (c.label) e.label = c.label
-    // An own outfit is kept even when empty: it means "wears nothing", not "wears the main outfit".
-    if (c.items) e.items = sortKeys(c.items)
-    if (c.hide?.length) e.hide = [...new Set(c.hide)].sort()
-    if (c.custom && Object.keys(c.custom).length) e.custom = sortKeys(c.custom)
+    if (c.form) {
+      // A form wears nothing and has no customizations or weapons to sheathe.
+      e.form = c.form
+      if (c.formChoice) e.formChoice = c.formChoice
+    } else {
+      // An own outfit is kept even when empty: it means "wears nothing", not "wears the main outfit".
+      if (c.items) e.items = sortKeys(c.items)
+      if (c.hide?.length) e.hide = [...new Set(c.hide)].sort()
+      if (c.custom && Object.keys(c.custom).length) e.custom = sortKeys(c.custom)
+    }
+    if (c.identity && Object.keys(c.identity).length) e.identity = sortKeys({ ...c.identity })
+    if (c.anim) e.anim = c.anim
+    // One field, not the main look's two flags: six characters' worth keeps links short (look.test.ts).
+    if (!c.form && (c.items || c.anim) && c.sheathed) e.sheathe = c.sheatheOnBack ? 'back' : 'hip'
     return sortKeys(e)
   })
   return sortKeys(out)
@@ -264,21 +329,41 @@ export function canonicalJSON(look: Look, opts?: { defaults?: Record<string, num
   return JSON.stringify(canonicalLook(look, opts))
 }
 
-/** base64url(canonical JSON), for the #look= fragment. */
-export function encodeLook(look: Look, opts?: { defaults?: Record<string, number> }): string {
-  const bytes = new TextEncoder().encode(canonicalJSON(look, opts))
+const CARD = ['race', 'sex', 'form', 'identity'] as const
+
+function base64url(bytes: Uint8Array): string {
   let bin = ''
   for (const b of bytes) bin += String.fromCharCode(b)
   return btoa(bin).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '')
 }
 
-/** Inverse of encodeLook, then normalizeLook. Never throws. Accepts a percent-encoded value. */
+function fromBase64url(text: string): Uint8Array {
+  const b64 = text.replace(/-/g, '+').replace(/_/g, '/')
+  return Uint8Array.from(atob(b64 + '='.repeat((4 - (b64.length % 4)) % 4)), (c) => c.charCodeAt(0))
+}
+
+/** The #look= value: "2.", the card, then the rest of the canonical look compressed. */
+export function encodeLook(look: Look, opts?: { defaults?: Record<string, number> }): string {
+  const rest = canonicalLook(look, opts)
+  const card: Json = {}
+  for (const key of CARD) if (key in rest) { card[key] = rest[key]; delete rest[key] }
+  const utf8 = (j: Json) => new TextEncoder().encode(JSON.stringify(j))
+  return `2.${base64url(utf8(card))}.${base64url(deflateSync(utf8(rest), { level: 9 }))}`
+}
+
+/** Inverse of encodeLook, then normalizeLook; also reads links from before compression. Never throws. Accepts a percent-encoded value. */
 export function decodeLook(text: string, opts?: { characters?: KnownCharacters }): LookResult {
   let parsed: unknown
   try {
-    const b64 = decodeURIComponent(text).replace(/-/g, '+').replace(/_/g, '/')
-    const bin = atob(b64 + '='.repeat((4 - (b64.length % 4)) % 4))
-    parsed = JSON.parse(new TextDecoder().decode(Uint8Array.from(bin, (c) => c.charCodeAt(0))))
+    const value = decodeURIComponent(text)
+    const parse = (bytes: Uint8Array) => JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes))
+    if (value.startsWith('2.')) {
+      const [, card, rest, extra] = value.split('.')
+      if (!card || !rest || extra !== undefined) throw new Error('a compressed look has a card and a body')
+      parsed = { ...parse(inflateSync(fromBase64url(rest))), ...parse(fromBase64url(card)) }
+    } else {
+      parsed = parse(fromBase64url(value))
+    }
   } catch (e) {
     return { look: null, notices: [`could not read the look link: ${(e as Error).message}`] }
   }
@@ -303,7 +388,7 @@ export function previewUrl(appUrl: string, look: Look, opts?: { defaults?: Recor
 export function lookFromLocation(loc: { hash: string; pathname: string }, opts?: { characters?: KnownCharacters }): LookResult | null {
   const fromHash = lookFromFragment(loc.hash, opts)
   if (fromHash) return fromHash
-  const m = /^\/l\/([A-Za-z0-9_-]+)\/?$/.exec(loc.pathname)
+  const m = /^\/l\/([A-Za-z0-9_.-]+)\/?$/.exec(loc.pathname)
   return m ? decodeLook(m[1], opts) : null
 }
 

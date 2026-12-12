@@ -1,7 +1,11 @@
 .app { display: flex; flex-direction: column; height: 100%; }
 
 .topbar { display: flex; align-items: center; gap: 14px; padding: 8px 14px; border-bottom: 1px solid var(--line); background: var(--panel); }
-.share { display: flex; gap: 6px; margin-left: auto; align-items: center; min-width: 0; }
+/* The name with the tagline under it. */
+.brand { display: flex; flex-direction: column; line-height: 1.15; }
+/* The right side of the top bar: the AI count, then sharing. */
+.topbar-end { display: flex; align-items: center; gap: 12px; margin-left: auto; min-width: 0; }
+.share { display: flex; gap: 6px; align-items: center; min-width: 0; }
 .share-link { width: 260px; font: 11px ui-monospace, monospace; color: var(--muted); }
 
 .notices ul { list-style: none; margin: 0; padding: 6px 14px; display: flex; flex-direction: column; gap: 4px; background: #2a2418; border-bottom: 1px solid #4a3d22; max-height: 132px; overflow: auto; }
@@ -11,7 +15,8 @@ button.link { background: none; border: none; padding: 0 2px; color: var(--muted
 
 .layout { flex: 1; display: grid; grid-template-columns: 270px 1fr 330px; min-height: 0; }
 .center-panel { flex: 1; display: grid; place-items: center; padding: 24px; }
-.side { overflow: auto; background: var(--panel); padding: 12px; display: flex; flex-direction: column; gap: 12px; }
+/* position: relative contains absolute children (.visually-hidden), or the page grows to fit them. */
+.side { position: relative; overflow: auto; background: var(--panel); padding: 12px; display: flex; flex-direction: column; gap: 12px; }
 .side.left { border-right: 1px solid var(--line); }
 .side.right { border-left: 1px solid var(--line); }
 
@@ -32,8 +37,13 @@ button.link { background: none; border: none; padding: 0 2px; color: var(--muted
 .segmented button:last-child { border-radius: 0 4px 4px 0; border-left: none; }
 .segmented button[aria-checked='true'] { background: linear-gradient(#4cafc1, #2d7fa0); color: #fff4cf; box-shadow: inset 0 0 0 1px var(--gold); }
 
-.compare-list { margin: 0; padding-left: 18px; display: flex; flex-direction: column; gap: 10px; }
-.compare-list li > button { margin-top: 6px; }
+.compare-list { margin: 0 0 10px; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 4px; }
+.compare-list li { display: flex; flex-direction: column; gap: 2px; padding: 4px 6px; border-radius: 4px; border: 1px solid transparent; }
+.compare-list li.selected { border-color: var(--gold); }
+.compare-pick { all: unset; cursor: pointer; text-align: left; }
+.compare-pick:focus-visible { outline: 2px solid var(--gold); }
+.compare-list li.selected .compare-pick { color: var(--gold); }
+.compare-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 
 .stage { position: relative; min-width: 0; min-height: 0; }
 .stage-canvas { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; display: block; }
@@ -45,7 +55,6 @@ button.link { background: none; border: none; padding: 0 2px; color: var(--muted
 .stage-grid.count-5 { grid-template-columns: repeat(5, 1fr); }
 .stage-grid.count-6 { grid-template-columns: repeat(6, 1fr); }
 .stage-cell { position: relative; overflow: hidden; outline-offset: -3px; touch-action: none; }
-.stage-cell + .stage-cell { box-shadow: -2px 0 0 var(--line); }
 .cell-label { position: absolute; left: 10px; top: 8px; font-size: 12px; color: var(--muted); pointer-events: none; }
 /* Over the character's head: titled name, then <Guild>, one color. The stage sets transform. */
 .nameplate { position: absolute; left: 0; top: 0; pointer-events: none; text-align: center; white-space: nowrap;
@@ -70,6 +79,7 @@ button.link { background: none; border: none; padding: 0 2px; color: var(--muted
 /* A one-hander's result carries an "Off hand" button beside it. */
 .results li { display: flex; align-items: center; gap: 4px; }
 .results li > .link { flex: none; white-space: nowrap; }
+.results li > .result { flex: 1 1 auto; width: auto; min-width: 0; }
 .result { display: flex; gap: 8px; align-items: center; width: 100%; text-align: left; background: none; border-color: transparent; padding: 4px 6px; }
 .result:hover { background: var(--panel-2); }
 .result-text { display: flex; flex-direction: column; min-width: 0; flex: 1; }
@@ -100,12 +110,19 @@ button.link { background: none; border: none; padding: 0 2px; color: var(--muted
 
 .footer { display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 5px 14px; border-top: 1px solid var(--line); background: var(--panel); text-align: center; }
 .footer-links { display: flex; gap: 14px; }
-/* The prompt box's status line, while the AI works. */
+/* An AI request's status line, in the panel that asked, while the AI works. */
 .ai-status { display: flex; align-items: center; gap: 8px; margin: 6px 0; color: var(--cream); }
 .ai-pulse { width: 8px; height: 8px; border-radius: 50%; background: var(--forever); animation: ai-pulse 1s ease-in-out infinite; flex: none; }
 @keyframes ai-pulse { 0%, 100% { opacity: .25; transform: scale(.8); } 50% { opacity: 1; transform: scale(1.1); } }
 @media (prefers-reduced-motion: reduce) { .ai-pulse { animation: none; } }
+/* The top bar's count of daily AI commands, shared by Ask and Suggest names. */
+.ai-counter { color: var(--gold); border: 1px solid var(--gold); border-radius: 999px; padding: 1px 10px; white-space: nowrap; }
 /* The launch banner under the top bar; dismissable. */
+/* Folds to nothing on dismiss: the grid row shrinks from the banner's height to 0 while it fades. */
+.banner-fold { display: grid; grid-template-rows: 1fr; transition: grid-template-rows 250ms ease, opacity 200ms ease; }
+.banner-fold.closing { grid-template-rows: 0fr; opacity: 0; }
+.banner-fold > .banner { overflow: hidden; min-height: 0; }
+@media (prefers-reduced-motion: reduce) { .banner-fold { transition: none; } }
 .banner { display: flex; align-items: center; justify-content: center; gap: 12px; padding: 5px 14px; background: var(--panel); border-bottom: 1px solid var(--line); color: var(--gold); text-align: center; }
 .banner button.link { color: var(--muted); font-size: 16px; line-height: 1; padding: 0 4px; }
 .footer-note { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -136,10 +153,13 @@ button.link { background: none; border: none; padding: 0 2px; color: var(--muted
 @media (max-width: 900px) {
   .app { height: auto; min-height: 100%; }
   .topbar { flex-wrap: wrap; row-gap: 6px; }
-  .share { flex-wrap: wrap; margin-left: 0; width: 100%; }
+  .topbar-end { flex-wrap: wrap; margin-left: 0; width: 100%; }
+  .share { flex-wrap: wrap; }
   .share-link { display: none; }
   .layout { grid-template-columns: minmax(0, 1fr); grid-template-rows: none; }
-  .layout > .doll { order: 1; height: 60vh; min-height: 400px; }
+  /* At least 60% of the screen, but as tall as its slots, weapons and Clear buttons need: on a short phone
+     (iPhone at 393x659) a fixed height let the Clear row spill over the Find and Character tabs. */
+  .layout > .doll { order: 1; height: auto; min-height: max(400px, 60vh); }
   .side { overflow: visible; }
   .layout > .panel-tabs { display: flex; order: 2; margin: 10px 12px 0; }
   .side.right, .side.left { order: 3; }
@@ -147,12 +167,14 @@ button.link { background: none; border: none; padding: 0 2px; color: var(--muted
   .side.left, .side.right { border: none; }
 }
 
-.actions { display: flex; gap: 6px; margin-bottom: 10px; }
+.actions { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 10px; }
 .actions button { flex: 1; white-space: nowrap; }
 /* Quick animations: wrap on a narrow screen, and the playing one looks pressed, as a segmented choice does. */
 .presets { flex-wrap: wrap; }
 .presets button[aria-pressed='true'] { background: linear-gradient(#4cafc1, #2d7fa0); color: #fff4cf; box-shadow: inset 0 0 0 1px var(--gold); }
 .find-mode { margin-bottom: 8px; }
+.weapon-view { display: flex; margin-bottom: 6px; }
+.weapon-view button { text-transform: none; }
 .compare-own { margin: 0 0 4px; }
 
 /* Prompt box */
@@ -208,3 +230,15 @@ button.link:hover:not(:disabled) { background: none; color: var(--forever); }
 .doll-column:not(:first-child) .doll-actions { right: 50px; }
 .doll-weapons .doll-actions { bottom: 50px; top: auto; transform: none; left: 0; }
 .doll-slot:hover .doll-actions, .doll-slot:focus-within .doll-actions { display: flex; }
+/* Covers the 6px gap between the slot and its menu, so the pointer can reach Hide and Clear without leaving the hover. */
+.doll-actions::before { content: ''; position: absolute; }
+.doll-column:first-child .doll-actions::before { right: 100%; top: 0; bottom: 0; width: 8px; }
+.doll-column:not(:first-child) .doll-actions::before { left: 100%; top: 0; bottom: 0; width: 8px; }
+.doll-weapons .doll-actions::before { top: 100%; left: 0; right: 0; height: 8px; }
+.stage-cell.selected { animation: picked 2s ease-in forwards; }
+@keyframes picked { from, 50% { box-shadow: inset 0 0 0 2px var(--gold); } to { box-shadow: none; } }
+.stage-cell.selected .cell-label { color: var(--gold); }
+.editing-note { margin: 4px 0 8px; color: var(--gold); }
+.compare-shares { display: flex; flex-direction: column; gap: 2px; }
+.tutorial-link { color: var(--gold); white-space: nowrap; }
+.auto-rotate[aria-pressed='true'] { background: linear-gradient(#4cafc1, #2d7fa0); color: #fff4cf; box-shadow: inset 0 0 0 1px var(--gold); }

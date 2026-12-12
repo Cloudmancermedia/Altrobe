@@ -14,6 +14,10 @@
 // - Choices are filtered by ChrCustomizationReq for a fresh non-Death-Knight character.
 // - Every element of a choice counts, not only the last one read.
 // - Ears default to 702, not 701 (701 renders the Orc without ears).
+// - A group some retail option controls, but no Forever option for the same model, takes retail's
+// default choice (RetailDefaults, issue #64): the HD meshes are retail's and keep the female Tauren's
+// headdress, necklace and flower. Groups 16, 36, 37 and 39 (nose ring, necklace, headdress, flower)
+// also stay hidden on models retail lacks (SD bodies, Skyborne) unless a choice turns them on.
 // - An SD option takes the HD model's default choice when option and choice names match.
 // - Choices outside character creation are dropped wherever an option has regular ones.
 
@@ -141,9 +145,11 @@ public sealed class LookResolver
     readonly Dictionary<int, int> _altVariant;
     readonly Dictionary<int, Row> _chrModel, _custGeoset, _custMaterial, _req, _componentTexture, _layouts, _displayInfo, _modelData;
     readonly Dictionary<int, List<Row>> _optionsByModel, _choicesByOption, _elementsByChoice, _texturesByRes, _layersByLayout, _materialsByLayout, _sectionsByLayout;
+    readonly RetailDefaults _retailDefaults;
 
-    public LookResolver(ITables t)
+    public LookResolver(ITables t, RetailDefaults? retailDefaults = null)
     {
+        _retailDefaults = retailDefaults ?? RetailDefaults.Empty;
         _raceXModel = t.Get(T.ChrRaceXChrModel);
         _altVariant = Catalog.CharacterCatalog.SdVariants(t);
         _chrModel = t.Get(T.ChrModel).ById();
@@ -208,7 +214,9 @@ public sealed class LookResolver
         var active = picks.Where(p => p.choice != null).Select(p => (optionId: p.option.Int("ID"), choice: p.choice!)).ToList();
         var activeIds = active.Select(a => a.choice.Int("ID")).ToHashSet();
 
-        // 2. Geosets. Reset rule from wow.export: 0, every xx01, every 32xx, minus groups 17 and 35.
+        // 2. Geosets. Reset rule from wow.export: 0, every xx01, every 32xx, minus groups 16, 17, 35,
+        // 36, 37 and 39.
+        // The hidden groups are the fallback for models retail lacks; RetailDefaults decides the rest.
         // With nothing equipped, the xx01 rule is also the bare state for equipment groups.
         // Insertion-ordered like looks.ts's Set, so notes list geosets in the same order.
         var show = new List<int>();
@@ -219,8 +227,15 @@ public sealed class LookResolver
             // earless stub; on the Night Elf every 701-705 is a full ear and the Ears choice picks one.
             // Helmets hide the whole group when their HelmetGeosetData lists group 7.
             var isDefault = id == 0 || (s.EndsWith("01") && !s.StartsWith('7')) || s.StartsWith("32") || id == 702;
-            var hidden = s.StartsWith("17") || s.StartsWith("35");
+            var hidden = s.StartsWith("16") || s.StartsWith("17") || s.StartsWith("35") || s.StartsWith("36") || s.StartsWith("37") || s.StartsWith("39");
             if (isDefault && !hidden && !show.Contains(id)) show.Add(id);
+        }
+        // Groups an option controls in retail but in no Forever option for this model take retail's
+        // default choice instead (RetailDefaults): the HD meshes are retail's, and keep the pieces.
+        foreach (var (group, geoset) in _retailDefaults.For(chrModelId))
+        {
+            show.RemoveAll(g => g != 0 && g / 100 == group);
+            if (geoset % 100 != 0 && !show.Contains(geoset)) show.Add(geoset);
         }
         // Per active option: every geoset any choice of the option names is turned off, and so is every
         // other variant of each geoset group (id / 100) the chosen choice sets, since a group shows one
@@ -352,6 +367,22 @@ public sealed class LookResolver
     }
 
     static SectionRect ToRect(Row s) => new(s.Int("SectionType"), s.Int("X"), s.Int("Y"), s.Int("Width"), s.Int("Height"));
+
+    // Group -> geoset that the model's default choices set, applied in option order like Resolve does.
+    internal Dictionary<int, int> DefaultGroupGeosets(int chrModelId)
+    {
+        var result = new Dictionary<int, int>();
+        foreach (var p in Picks(chrModelId, DefaultClassId))
+            if (p.choice != null)
+                foreach (var g in ChoiceGeosets(p.choice.Int("ID"), null)) result[g / 100] = g;
+        return result;
+    }
+
+    // Every geoset group some choice of the model's options names.
+    internal HashSet<int> ControlledGroups(int chrModelId) =>
+        _optionsByModel.Of(chrModelId).SelectMany(o => OptionGeosets(o.Int("ID"), null)).Select(g => g / 100).ToHashSet();
+
+    internal IEnumerable<int> ModelsWithOptions => _optionsByModel.Keys;
 
     List<int> ChoiceGeosets(int choiceId, List<string>? notes)
     {

@@ -29,30 +29,40 @@ A look is a small JSON object that names a character and what it wears, by game 
 | `items` | Slot name to item ID. Slots: `head neck shoulder shirt chest waist legs feet wrist hands back mainhand offhand ranged tabard`. A character holds hand weapons or a ranged one: equipping a bow, gun, crossbow, thrown weapon or wand in `ranged` takes off `mainhand` and `offhand`, and the reverse. |
 | `hide` | Slots whose item is equipped but not drawn. |
 | `cam.view` | `front`, `side`, `back` or `head`. |
-| `anim` | Optional animation name every character plays, such as `"Run"`; absent means `"Stand"`. A character whose body model lacks it stands, with a notice. |
+| `anim` | Optional animation name the characters play, such as `"Run"`; absent means `"Stand"`. A side-by-side character with its own `anim` plays that instead. A character whose body model lacks it stands, with a notice. |
 | `spell` | Optional spell ID (any rank) every character casts, in place of `anim`: its cast pose held on a loop with its effect models on the body. An ID that isn't a positive integer is dropped with a notice. |
 | `compare` | Up to five more characters shown side by side, in screen order. Each wears the main outfit unless it has its own `items`; see below. |
+| `form` | Optional druid form shown instead of the race's body: `"cat"`, `"bear"`, `"travel"` or `"moonkin"`. A form has no customizations, so `custom` is left out of the link; it shows no gear, but `items` stays for side-by-side characters wearing the main outfit. A race without that form shows its body, with a notice. |
+| `formChoice` | With `form`, the form's color: a form choice ID from `/forms` (`forms.json` in a bundle). Absent, or one the race doesn't have, means the default color. |
 
 ### Side-by-side characters
 
-Each `compare` entry has `race`, `sex` and `models`, and may also have:
+Each `compare` entry has `race` and `sex`, and may also have:
 
 | Field | Meaning |
 | --- | --- |
+| `models` | `hd` or `sd`. Absent means `hd`, so canonical JSON leaves `hd` out to keep links short. |
 | `label` | Shown above the character, up to 40 characters, such as `"Level 30"`. |
 | `items` | The character's own outfit, slot name to item ID. Present, even empty, means "wears this"; absent means "wears the main outfit". |
 | `hide` | Hidden slots of the character's own outfit. |
 | `custom` | Customization choices for this character's body model, only those that differ from its defaults. |
+| `identity` | The character's own name, title, guild, level, class and PvP flag, read and checked like the main `identity`. |
+| `anim` | The character's own animation, `"Stand"` included. Absent means it plays the main `anim`. |
+| `sheathe` | With its own `items` or `anim`, its weapons put away: `"hip"` or `"back"` for one-handers, as the main look's `sheathed` and `sheatheOnBack`. Absent means drawn. In the main outfit and animation, it sheathes as the main character does. |
+| `form`, `formChoice` | A druid form and its color, as on the main character. A form wears nothing, so its `items`, `hide`, `custom` and `sheathe` are left out of the link. |
 
 ```json
-"compare": [{ "race": 2, "sex": 0, "models": "hd", "label": "Level 30", "items": { "chest": 7418, "legs": 7919 } }]
+"compare": [{ "race": 2, "sex": 0, "label": "Level 30", "items": { "chest": 7418, "legs": 7919 },
+  "identity": { "firstName": "Velka", "guild": "Ashen Vanguard" }, "anim": "Run" }]
 ```
 
 ## Share links
 
-A share link is the app URL plus `#look=` and the base64url encoding of the canonical JSON. The fragment never reaches a server.
+A share link is the app URL plus `#look=` and the look in three dot-separated parts: `2`, the card, and the body. The card is the base64url encoding of the canonical JSON's `race`, `sex`, `form` and `identity`, the fields a link preview shows. The body is the rest of the canonical JSON, compressed with raw DEFLATE (`fflate`) and base64url-encoded. The card stays uncompressed because the preview function cannot inflate. The fragment never reaches a server.
 
-On altrobe.com, Copy link gives the preview form instead: `https://altrobe.com/l/` and the same encoding. Chat apps and social sites read a link's Open Graph tags and never see a fragment, so the look goes in the path. A CloudFront Function on `/l/*` (`infra/functions/look-preview.js`) answers with that look's tags: the name, level, race and class as the title, the guild and faction as the description, and a portrait of the race and sex (`web/public/og/<race>-<sex>.jpg`) as the image. It then sends people on to `/#look=` and the same encoding, so the app opens the look as before. The app also reads a look from a `/l/` path (`lookFromLocation`), for the dev server. Canonical JSON sorts keys at every level and leaves out empty or default fields: `custom` choices equal to the defaults, empty `items`, `hide` and `compare`, and a `front` camera. The same look always encodes to the same link.
+Links made before 2026-10-26 are the base64url encoding of the whole canonical JSON, with no dots; they always start `ey`, and they still open. Compression shortened a single dressed character from 620 to 463 characters, and the largest look the format allows from 6,311 to 901.
+
+On altrobe.com, Copy link gives the preview form instead: `https://altrobe.com/l/` and the same encoding. Chat apps and social sites read a link's Open Graph tags and never see a fragment, so the look goes in the path. A CloudFront Function on `/l/*` (`infra/functions/look-preview.js`) answers with that look's tags: the name, level, race and class as the title, the guild and faction as the description, and a portrait of the race and sex (`web/public/og/<race>-<sex>.jpg`) as the image. It reads only the card of a compressed link, and checks that every part is base64url. A look longer than the function reads for a card (`MAX_LOOK`, 6,500 characters, set by its CloudFront compute) gets the plain Altrobe preview and is passed on unread, so the link still opens; only links made before compression get that long. It then sends people on to `/shared/<site>#look=` and the same encoding, where `<site>` is the host the link was opened from (or `/shared#look=` without a Referer), so the app opens the look as before and the visit counter can tell shared looks apart (`docs/deployment.md`, "Traffic"). The app also reads a look from a `/l/` path (`lookFromLocation`), for the dev server. Canonical JSON sorts keys at every level and leaves out empty or default fields: `custom` choices equal to the defaults, empty `items`, `hide` and `compare`, and a `front` camera. The same look always encodes to the same link.
 
 ## Sheathed weapons
 
@@ -94,6 +104,6 @@ Against the loaded game data, the app also drops items it has no data for, items
 ## Compatibility
 
 Every field added after the first version (`compare` and its entries' `label`, `items`, `hide` and
-`custom`, `anim`, `spell`, `sheathed`, `sheatheOnBack`, `identity`) is optional, so older links read the same and the version
+`custom`, `anim`, `sheathed`, `sheatheOnBack`, `identity`, `spell`, `form`, `formChoice`) is optional, so older links read the same and the version
 stays 1. A viewer that predates a field ignores it, and one that predates the five-character limit
 drops `compare` entries past the third.

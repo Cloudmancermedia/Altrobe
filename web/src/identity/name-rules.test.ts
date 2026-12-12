@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest'
-import { addToShortlist, MAX_SHORTLIST, nameProblems, pairProblems, removeFromShortlist, launchBanner, suggestPrompt, fallbackNote } from './name-rules'
+import { addToShortlist, MAX_SHORTLIST, nameProblems, pairProblems, removeFromShortlist, launchBanner, suggestPrompt, fallbackNote, shortlistText } from './name-rules'
 
 describe('the name check', () => {
   test('passes names that keep the rules, accents included', () => {
@@ -26,6 +26,12 @@ describe('the name check', () => {
 })
 
 describe('the shortlist', () => {
+  test('copies as one numbered line per name, first choice first, ready to paste for reservation day', () => {
+    expect(shortlistText([{ firstName: 'Zorak', lastName: 'Darksoul' }, { firstName: 'Velka', lastName: 'Mirebloom' }]))
+      .toBe('1. Zorak Darksoul\n2. Velka Mirebloom')
+    expect(shortlistText([])).toBe('')
+  })
+
   test('adds a pair to the top once, whatever its case, and keeps at most 10', () => {
     let list = addToShortlist([], { firstName: 'Aldric', lastName: 'Ashborne' })
     list = addToShortlist(list, { firstName: 'Mira', lastName: 'Vale' })
@@ -55,9 +61,16 @@ describe('the suggest command', () => {
 })
 
 describe('the launch banner', () => {
-  test('gives the launch and reservation dates until launch day ends in Pacific time (08:00 UTC on November 5)', () => {
-    expect(launchBanner(new Date('2026-10-19T12:00:00Z'))).toBe('WoW Forever goes live on November 4, and name reservation runs October 27 to November 3, Pacific time.')
-    expect(launchBanner(new Date('2026-11-05T07:59:59Z'))).not.toBeNull()
+  test('gives the reservation and launch times, as Blizzard announced them, until launch day ends in Pacific time (08:00 UTC on November 5)', () => {
+    const launch = 'WoW Forever launches worldwide November 4 at 3 p.m. PST.'
+    expect(launchBanner(new Date('2026-10-19T12:00:00Z'))).toBe(`Name reservation opens October 27 at 1 p.m. PDT in North America and 18:00 CET in Europe, and October 28 at 07:00 KST in Korea and 07:00 CST in Taiwan. ${launch}`)
+    // North America's reservation opens at 20:00 UTC (1 p.m. PDT), Europe's three hours earlier, Korea's and Taiwan's two and three hours later.
+    expect(launchBanner(new Date('2026-10-27T19:59:59Z'))).toMatch(/^Name reservation opens/)
+    expect(launchBanner(new Date('2026-10-27T20:00:00Z'))).toBe(`Name reservation is open through November 3. ${launch}`)
+    expect(launchBanner(new Date('2026-11-04T22:59:59Z'))).toBe(`Name reservation is open through November 3. ${launch}`)
+    // Launch is 23:00 UTC (3 p.m. PST).
+    expect(launchBanner(new Date('2026-11-04T23:00:00Z'))).toBe('WoW Forever is live.')
+    expect(launchBanner(new Date('2026-11-05T07:59:59Z'))).toBe('WoW Forever is live.')
     expect(launchBanner(new Date('2026-11-05T08:00:00Z'))).toBeNull()
   })
 })

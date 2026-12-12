@@ -7,10 +7,12 @@ import { useTitles } from '../hooks'
 import { classChoices, titlesFor } from '../identity/identity'
 import { fallbackIdeas, generateName, styleExamples } from '../identity/names'
 import { getMoreNames } from '../identity/more-names'
-import { addToShortlist, MAX_LETTERS, MAX_STYLE, nameProblems, removeFromShortlist, suggestPrompt, type FallbackReason, type NamePair } from '../identity/name-rules'
+import { addToShortlist, MAX_LETTERS, MAX_STYLE, nameProblems, removeFromShortlist, shortlistText, suggestPrompt, type FallbackReason, type NamePair } from '../identity/name-rules'
 import { TOOLTIP_MODES, type TooltipMode } from '../viewer/tooltip'
 import { MAX_GUILD, MAX_LEVEL, type Look } from '../look/look'
-import { aiCommandNote } from '../assistant/hosted'
+import { AiStatus, AiTag } from './Ai'
+import { copyText } from './clipboard'
+import { EditingNote } from './Items'
 
 /**
  * A text box over a look field. The look keeps the text trimmed (share links drop end spaces), so the box
@@ -42,13 +44,6 @@ function NameList({ label, pairs, actions }: { label: string; pairs: NamePair[];
   )
 }
 
-/** Under Suggest names: it spends the Ask box's daily commands, with the count once the box has one. */
-function AiNote() {
-  const quota = useStore(store, (s) => s.aiQuota)
-  const busy = useStore(store, (s) => s.aiBusy)
-  return <p className="muted small ai-note">{busy ? 'The AI is working on a request in Ask; this waits until it finishes.' : aiCommandNote(quota)}</p>
-}
-
 /** Name, title, guild, level, class and PvP flag: who the character is, shown over its head and in its tooltip. */
 export function IdentityPanel({ characters, look, tooltipMode, onTooltipMode }: {
   characters: CharactersResponse; look: Look; tooltipMode: TooltipMode; onTooltipMode: (mode: TooltipMode) => void
@@ -57,7 +52,7 @@ export function IdentityPanel({ characters, look, tooltipMode, onTooltipMode }: 
   const titles = titlesFor(useTitles(), race?.faction)
   // A rank from the other faction (after a race change) can't be held, so it goes.
   const titleOk = !look.identity?.titleId || titles.length === 0 || titles.some((t) => t.titleId === look.identity!.titleId)
-  useEffect(() => { if (!titleOk) commands.set_identity({ titleId: null }) }, [titleOk])
+  useEffect(() => { if (!titleOk) commands.edit.set_identity({ titleId: null }) }, [titleOk])
   const [names, setNames] = useState<Record<string, RaceNames>>({})
   useEffect(() => { getNames().then(setNames, () => setNames({})) }, [])
   const [more, setMore] = useState<Record<string, RaceNames>>({})
@@ -72,7 +67,7 @@ export function IdentityPanel({ characters, look, tooltipMode, onTooltipMode }: 
   const classes = classChoices(characters, look.race, anyClass)
   // A class the race can't be (after a race change) goes, unless any class is allowed.
   const classOk = !look.identity?.classId || classes.some((c) => c.classId === look.identity!.classId)
-  useEffect(() => { if (!classOk) commands.set_identity({ classId: null }) }, [classOk])
+  useEffect(() => { if (!classOk) commands.edit.set_identity({ classId: null }) }, [classOk])
   const wording = (t: TitleInfo) => (look.sex === 1 ? t.female : t.male).replace('%s', '…')
   const shortlist = useStore(store, (s) => s.shortlist)
   const ideas = useStore(store, (s) => s.nameIdeas)
@@ -83,8 +78,24 @@ export function IdentityPanel({ characters, look, tooltipMode, onTooltipMode }: 
   // The request this panel sent to the prompt box and is waiting on, with the style it carried.
   const [waiting, setWaiting] = useState<{ n: number; styled: boolean } | null>(null)
   const pair = id.firstName && id.lastName ? { firstName: id.firstName, lastName: id.lastName } : null
-  const use = (p: NamePair) => commands.set_identity({ firstName: p.firstName, lastName: p.lastName })
+  const use = (p: NamePair) => commands.edit.set_identity({ firstName: p.firstName, lastName: p.lastName })
   const save = (p: NamePair) => setShortlist(store, addToShortlist(store.get().shortlist, p))
+  const [copied, setCopied] = useState(false)
+  const copyShortlist = async () => {
+    // Without the clipboard API, a hidden box holds the text for the browser's copy command.
+    let box: HTMLTextAreaElement | null = null
+    const ok = await copyText(shortlistText(store.get().shortlist), () => {
+      box = document.createElement('textarea')
+      box.value = shortlistText(store.get().shortlist)
+      box.style.position = 'fixed'; box.style.opacity = '0'
+      document.body.append(box)
+      box.select()
+    })
+    ;(box as HTMLTextAreaElement | null)?.remove()
+    if (!ok) return
+    setCopied(true)
+    setTimeout(() => setCopied(false), 1500)
+  }
   // The lists' five, when there's no AI here or the prompt box couldn't answer; or the rest, when the AI
   // gave fewer than five.
   const fromLists = (reason: FallbackReason, styled: boolean) => {
@@ -117,14 +128,15 @@ export function IdentityPanel({ characters, look, tooltipMode, onTooltipMode }: 
   return (
     <section className="panel" aria-labelledby="identity-heading">
       <h2 id="identity-heading">Identity</h2>
+      <EditingNote verb="Naming" />
       <div className="picker">
         <label htmlFor="id-first">First name</label>
-        <TextField id="id-first" maxLength={MAX_LETTERS} value={id.firstName ?? ''} describedBy="id-first-hint" onChange={(v) => commands.set_identity({ firstName: v })} />
+        <TextField id="id-first" maxLength={MAX_LETTERS} value={id.firstName ?? ''} describedBy="id-first-hint" onChange={(v) => commands.edit.set_identity({ firstName: v })} />
       </div>
       <NameHint id="id-first-hint" name={id.firstName ?? ''} />
       <div className="picker">
         <label htmlFor="id-last">Last name</label>
-        <TextField id="id-last" maxLength={MAX_LETTERS} value={id.lastName ?? ''} describedBy="id-last-hint" onChange={(v) => commands.set_identity({ lastName: v })} />
+        <TextField id="id-last" maxLength={MAX_LETTERS} value={id.lastName ?? ''} describedBy="id-last-hint" onChange={(v) => commands.edit.set_identity({ lastName: v })} />
       </div>
       <NameHint id="id-last-hint" name={id.lastName ?? ''} />
       {raceNames && (
@@ -132,7 +144,7 @@ export function IdentityPanel({ characters, look, tooltipMode, onTooltipMode }: 
           <button type="button" onClick={() => {
             const next = seed + 1
             setSeed(next)
-            commands.set_identity(generateName(raceNames, look.sex, next, {
+            commands.edit.set_identity(generateName(raceNames, look.sex, next, {
               ...(keep.first && id.firstName ? { firstName: id.firstName } : {}),
               ...(keep.last && id.lastName ? { lastName: id.lastName } : {}),
             }, moreNames))
@@ -149,9 +161,12 @@ export function IdentityPanel({ characters, look, tooltipMode, onTooltipMode }: 
       )}
       <div className="actions name-actions">
         <button type="button" disabled={!pair} title={pair ? undefined : 'Type a first and a last name first'} onClick={() => pair && save(pair)}>Add to shortlist</button>
-        <button type="button" disabled={!!waiting || (hostedPrompt && aiBusy)} onClick={suggest}>{waiting ? 'Suggesting…' : 'Suggest names'}</button>
+        <button type="button" disabled={!!waiting || (hostedPrompt && aiBusy)} onClick={suggest}>{waiting ? 'Suggesting…' : 'Suggest names'}{hostedPrompt && <AiTag />}</button>
       </div>
-      {hostedPrompt && <AiNote />}
+      {/* This request's progress shows here, not in Ask; the top bar shows the daily AI allowance. */}
+      {hostedPrompt && (waiting
+        ? <AiStatus from="names" />
+        : aiBusy && <p className="muted small ai-note">The AI is working on a request in Ask; this waits until it finishes.</p>)}
       {ideas.length > 0 && (
         <NameList label="Suggested names" pairs={ideas} actions={(p) => <>
           <button type="button" onClick={() => use(p)}>Use</button>
@@ -166,33 +181,36 @@ export function IdentityPanel({ characters, look, tooltipMode, onTooltipMode }: 
             <button type="button" onClick={() => use(p)}>Use</button>
             <button type="button" onClick={() => setShortlist(store, removeFromShortlist(store.get().shortlist, p))}>Remove</button>
           </>} />
-          <p className="muted small">Kept in this browser only.</p>
+          <div className="actions">
+            <button type="button" onClick={copyShortlist}>{copied ? 'Copied' : 'Copy shortlist'}</button>
+          </div>
+          <p className="muted small">Kept in this browser only. Copy it to keep it open somewhere on reservation day.</p>
         </>
       )}
       <div className="picker">
         <label htmlFor="id-title">Title</label>
-        <select id="id-title" value={id.titleId ?? ''} onChange={(e) => commands.set_identity({ titleId: e.target.value ? Number(e.target.value) : null })}>
+        <select id="id-title" value={id.titleId ?? ''} onChange={(e) => commands.edit.set_identity({ titleId: e.target.value ? Number(e.target.value) : null })}>
           <option value="">No title</option>
           {titles.map((t) => <option key={t.titleId} value={t.titleId}>{wording(t)}</option>)}
         </select>
       </div>
       <div className="picker">
         <label htmlFor="id-guild">Guild</label>
-        <TextField id="id-guild" maxLength={MAX_GUILD} value={id.guild ?? ''} onChange={(v) => commands.set_identity({ guild: v })} />
+        <TextField id="id-guild" maxLength={MAX_GUILD} value={id.guild ?? ''} onChange={(v) => commands.edit.set_identity({ guild: v })} />
       </div>
       <div className="picker">
         <label htmlFor="id-level">Level</label>
         <input id="id-level" type="number" min={1} max={MAX_LEVEL} value={id.level ?? ''}
           onChange={(e) => {
             const n = Number(e.target.value)
-            if (e.target.value === '') commands.set_identity({ level: null })
-            else if (Number.isInteger(n) && n >= 1 && n <= MAX_LEVEL) commands.set_identity({ level: n })
+            if (e.target.value === '') commands.edit.set_identity({ level: null })
+            else if (Number.isInteger(n) && n >= 1 && n <= MAX_LEVEL) commands.edit.set_identity({ level: n })
           }} />
       </div>
       {classes.length > 0 && (
         <div className="picker">
           <label htmlFor="id-class">Class</label>
-          <select id="id-class" value={id.classId ?? ''} onChange={(e) => commands.set_identity({ classId: e.target.value ? Number(e.target.value) : null })}>
+          <select id="id-class" value={id.classId ?? ''} onChange={(e) => commands.edit.set_identity({ classId: e.target.value ? Number(e.target.value) : null })}>
             <option value="">No class</option>
             {classes.map((c) => <option key={c.classId} value={c.classId}>{c.name}</option>)}
           </select>
@@ -202,7 +220,7 @@ export function IdentityPanel({ characters, look, tooltipMode, onTooltipMode }: 
         <input type="checkbox" checked={anyClass} onChange={(e) => setAnyClass(store, e.target.checked)} /> Any class
       </label>
       <label className="small">
-        <input type="checkbox" checked={id.pvp ?? false} onChange={(e) => commands.set_identity({ pvp: e.target.checked || null })} /> PvP
+        <input type="checkbox" checked={id.pvp ?? false} onChange={(e) => commands.edit.set_identity({ pvp: e.target.checked || null })} /> PvP
       </label>
       <div className="picker">
         <label htmlFor="id-tooltip">Tooltip</label>
