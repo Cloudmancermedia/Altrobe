@@ -20,6 +20,9 @@ export interface Hooks {
     share_link(): string
   }
   setTime(t: number): void
+  resume(): void
+  /** Whether the named node in view i exists and it and every parent are visible. */
+  shown(i: number, name: string): boolean
   /** The camera's angle around the character in view i, in degrees (0 is the front). */
   cameraAngle(i: number): number
   nodeWorld(i: number, name: string): number[] | null

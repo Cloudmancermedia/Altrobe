@@ -1,8 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { animUrl, getSpells, modelUrl, textureUrl } from '../api/client'
-import type { ResolvedItem } from '../api/types'
+import type { ResolvedItem, SpellInfo } from '../api/types'
 import type { Look, View } from '../look/look'
-import { castPose } from '../spells/spells'
 import { buildCharacter, type AssetUrls } from './character'
 import { prepareCharacter, type CharacterSpec } from './prepare'
 import { tooltipClass, type TooltipMode } from './tooltip'
@@ -125,22 +124,20 @@ function StageCell({ stage, cell, count, look, itemSpeed, onNotices, onResolved,
       const animations = prepared.baseLook.animations ?? []
       let anim = cell.anim ? animations.find((a) => a.name.toLowerCase() === cell.anim!.toLowerCase()) : undefined
       if (cell.anim && !anim) animNotices.push(`${cell.label} has no ${cell.anim} animation; it stands`)
-      // A spell holds its cast pose with its effect models (Phase 3 — Spell Casts Spec, Step 1).
-      let spellModels: Awaited<ReturnType<typeof getSpells>>[number]['kits'][number]['models'] = []
+      // A spell plays its cast round and round, in place of the animation (Phase 3 — Spell Casts Spec, Step 2).
+      let spell: { info: SpellInfo; ranged: 'bow' | 'rifle' } | undefined
       if (cell.spell) {
-        const spell = (await getSpells().catch(() => [])).find((s) => s.spellId === cell.spell || s.ranks.includes(cell.spell!))
-        if (!spell) animNotices.push(`spell ${cell.spell} is not in this build's spell list`)
+        const info = (await getSpells().catch(() => [])).find((s) => s.spellId === cell.spell || s.ranks.includes(cell.spell!))
+        if (!info) animNotices.push(`spell ${cell.spell} is not in this build's spell list`)
         else {
           // A hunter shot plays the ranged attack for the weapon worn: a bow (subclass 2) or a gun or crossbow.
           const ranged = prepared.resolved.find((r) => r.itemId === worn.items.ranged)
-          const pose = castPose(spell, ranged && ranged.itemSubclass !== 2 ? 'AttackRifle' : 'AttackBow')
-          anim = pose.animId !== undefined ? animations.find((a) => a.id === pose.animId) : animations.find((a) => a.name === pose.animName)
-          if (!anim) animNotices.push(`${cell.label} has no ${pose.animName ?? `animation ${pose.animId}`} for ${spell.name}; it stands`)
-          spellModels = pose.models
+          spell = { info, ranged: ranged && ranged.itemSubclass !== 2 ? 'rifle' : 'bow' }
+          anim = undefined
         }
       }
       if (cancelled) return
-      const character = await buildCharacter({ baseLook: prepared.baseLook, dressed: prepared.dressed, assets: assets(prepared.baseLook.build), itemSpeed, animId: anim?.id, spellModels })
+      const character = await buildCharacter({ baseLook: prepared.baseLook, dressed: prepared.dressed, assets: assets(prepared.baseLook.build), itemSpeed, animId: anim?.id, spell })
       if (cancelled) { character.dispose(); return }
       const reframe = framedSpec.current !== specKey
       framedSpec.current = specKey

@@ -30,7 +30,7 @@ A look is a small JSON object that names a character and what it wears, by game 
 | `hide` | Slots whose item is equipped but not drawn. |
 | `cam.view` | `front`, `side`, `back` or `head`. |
 | `anim` | Optional animation name the characters play, such as `"Run"`; absent means `"Stand"`. A side-by-side character with its own `anim` plays that instead. A character whose body model lacks it stands, with a notice. |
-| `spell` | Optional spell ID (any rank) every character casts, in place of `anim`: its cast pose held on a loop with its effect models on the body. An ID that isn't a positive integer is dropped with a notice. |
+| `spell` | Optional spell ID (any rank) every character casts in place of `anim`, except a compared character with its own `anim`. The cast plays on a loop: the precast for the spell's cast time (skipped for an instant), then the cast or the channel, then 1.5 seconds standing, each part with its own effect models on the body. An ID that isn't a positive integer is dropped with a notice. |
 | `compare` | Up to five more characters shown side by side, in screen order. Each wears the main outfit unless it has its own `items`; see below. |
 | `form` | Optional druid form shown instead of the race's body: `"cat"`, `"bear"`, `"travel"` or `"moonkin"`. A form has no customizations, so `custom` is left out of the link; it shows no gear, but `items` stays for side-by-side characters wearing the main outfit. A race without that form shows its body, with a notice. |
 | `formChoice` | With `form`, the form's color: a form choice ID from `/forms` (`forms.json` in a bundle). Absent, or one the race doesn't have, means the default color. |

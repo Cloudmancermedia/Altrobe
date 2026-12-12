@@ -7,7 +7,8 @@
 
 import * as THREE from 'three'
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
-import type { BaseLook, ModelMeta, SpellModel } from '../api/types'
+import type { BaseLook, ModelMeta, SpellInfo } from '../api/types'
+import { spellTimeline, timelineClips } from '../spells/spells'
 import { compositeLook } from './compositor'
 import { faceCamera, SPHERICAL_BILLBOARD } from './billboard'
 import type { Attachment, Dressed } from './dress'
@@ -15,6 +16,7 @@ import { m2Material } from './m2-material'
 import { measureSkull, skullGeoset, type Skull } from './nameplate'
 import { createParticleMesh, type ParticleMesh } from './particle-mesh'
 import { ITEM_NAME_SEPARATOR, itemRootName, prefixItemNames } from './prefix'
+import { createSpellPlayer, type SpellPlayer } from './spell-player'
 import { playInTurn } from './swings'
 import { clipSeconds } from './timing'
 
@@ -37,8 +39,9 @@ export interface CharacterInput {
   itemSpeed?: number
   /** Animation ID to play instead of Stand (0). */
   animId?: number
-  /** A spell's effect models to hang on the body while it casts (spells.ts castPose). */
-  spellModels?: SpellModel[]
+  /** A spell to cast round and round in place of `animId` (spells.ts spellTimeline), and the ranged
+   * weapon worn, for a hunter shot. */
+  spell?: { info: SpellInfo; ranged?: 'bow' | 'rifle' }
 }
 
 export interface AttachedItem extends Attachment {
@@ -125,7 +128,7 @@ const meshesOf = (root: THREE.Object3D) => {
 }
 const userData = (o: THREE.Object3D) => ({ ...o.parent?.userData, ...o.userData }) as { geosetId?: number; submeshIndex?: number }
 
-export async function buildCharacter({ baseLook, dressed, assets, itemSpeed = 0.5, animId = 0, spellModels = [] }: CharacterInput): Promise<Character> {
+export async function buildCharacter({ baseLook, dressed, assets, itemSpeed = 0.5, animId = 0, spell }: CharacterInput): Promise<Character> {
   const notices: string[] = []
   const look = { ...baseLook, layers: [...baseLook.layers, ...dressed.layers], geosets: dressed.geosets }
   const show = new Set(look.geosets)
@@ -198,7 +201,9 @@ export async function buildCharacter({ baseLook, dressed, assets, itemSpeed = 0.
   const emitters: ParticleMesh[] = []
   // Sets up one item or effect model under `rootName`: materials, billboard bones, its own animation
   // clock and particle emitters. Returns its meshes.
-  const mount = async (item: Awaited<ReturnType<typeof loadModel>>, rootName: string, replaceableTextures: Record<number, number>, seed: number) => {
+  // `own`, when given, also collects the model's clocks and emitters, so a spell can restart them.
+  const mount = async (item: Awaited<ReturnType<typeof loadModel>>, rootName: string, replaceableTextures: Record<number, number>, seed: number,
+    own?: { mixers: THREE.AnimationMixer[]; emitters: ParticleMesh[] }) => {
     const list = meshesOf(item.gltf.scene)
     for (const o of list) {
       o.material = (await submeshMaterial(item.meta, userData(o).submeshIndex, replaceableTextures)).material
@@ -224,6 +229,7 @@ export async function buildCharacter({ baseLook, dressed, assets, itemSpeed = 0.
         itemMixer.clipAction(c).play()
       }
       itemMixers.push(itemMixer)
+      own?.mixers.push(itemMixer)
     }
     for (const e of item.meta.particles ?? []) {
       const bone = e.boneNode ? item.gltf.scene.getObjectByName(rootName + ITEM_NAME_SEPARATOR + e.boneNode) : item.gltf.scene
@@ -232,6 +238,7 @@ export async function buildCharacter({ baseLook, dressed, assets, itemSpeed = 0.
       const pm = createParticleMesh(e, map, seed + e.index)
       bone.add(pm.object)
       emitters.push(pm)
+      own?.emitters.push(pm)
     }
     return list
   }
@@ -259,48 +266,81 @@ export async function buildCharacter({ baseLook, dressed, assets, itemSpeed = 0.
     attached.push({ ...a, rootName, submeshes: list.length })
   }))
 
-  // A spell's effect models hang on the body's attachment points (-1: at the feet), offset and scaled as its
-  // kit says. Offsets are in WoW's axes; the body's glTF is Y-up, so (x, y, z) becomes (x, z, -y).
-  await Promise.all(spellModels.map(async (m, i) => {
-    const node = m.attachment < 0 ? root : root.getObjectByName(`attachment_${m.attachment}`)
-    if (!node) { notices.push(`no attachment ${m.attachment} on the body model for spell model ${m.fileDataId}`); return }
-    let effect
-    try { effect = await loadModel(assets, m.fileDataId) } catch { notices.push(`spell model ${m.fileDataId} is missing`); return }
-    await mount(effect, `spell${i}_${m.fileDataId}`, {}, 5000 + i * 7)
-    const scene = effect.gltf.scene
-    scene.scale.setScalar(m.scale || 1)
-    scene.position.set(m.offset[0] ?? 0, m.offset[2] ?? 0, -(m.offset[1] ?? 0))
-    node.add(scene)
-    itemRoots.push(scene)
-  }))
-
-  // The chosen animation on loop: Stand (ID 0, first variation) comes with the model; any other is its
-  // own file of the same bones, whose tracks bind to the body's bone nodes by name. An auto-attack's file
-  // holds every swing, played in turn (playInTurn). The converter records each sequence's real duration;
-  // glTF clips otherwise end at their last keyframe.
-  let mixer: THREE.AnimationMixer | null = null
-  let main: THREE.AnimationClip[] = []
-  if (animId !== 0) {
+  // An animation other than Stand is its own file of the same bones, whose tracks bind to the body's bone
+  // nodes by name. The converter records each sequence's real duration; glTF clips otherwise end at their
+  // last keyframe.
+  async function loadAnimation(id: number): Promise<THREE.AnimationClip[]> {
     try {
-      const gltf = await loader.parseAsync(await fetchOnce(bufferCache, assets.anim(baseLook.modelFileDataId, animId), (r) => r.arrayBuffer()), '')
-      main = gltf.animations
-      main.forEach((clip, i) => {
+      const gltf = await loader.parseAsync(await fetchOnce(bufferCache, assets.anim(baseLook.modelFileDataId, id), (r) => r.arrayBuffer()), '')
+      gltf.animations.forEach((clip, i) => {
         const ms = (gltf.parser.json.animations?.[i]?.extras as { durationMs?: number } | undefined)?.durationMs
         if (ms !== undefined) clip.duration = clipSeconds(ms)
       })
+      return gltf.animations
     } catch (e) {
-      notices.push(`animation ${animId} could not load (${(e as Error).message}); standing`)
+      notices.push(`animation ${id} could not load (${(e as Error).message}); standing`)
+      return []
     }
   }
-  if (main.length === 0) {
-    const standMeta = body.meta.animations?.find((a) => a.id === 0 && a.variation === 0 && a.name)
-    const stand = standMeta ? body.gltf.animations.find((c) => c.name === standMeta.name) : undefined
-    if (standMeta && stand) {
-      stand.duration = clipSeconds(standMeta.durationMs)
-      main = [stand]
-    }
+
+  // A spell's timeline (Step 2): the clips it plays and, per segment, its effect models on the body's
+  // attachment points (-1: at the feet), offset and scaled as its kit says. Offsets are in WoW's axes; the
+  // body's glTF is Y-up, so (x, y, z) becomes (x, z, -y).
+  const animations = baseLook.animations ?? []
+  const spellClips = new Map<number, THREE.AnimationClip>()
+  const segmentModels: THREE.Object3D[][] = []
+  const segmentClocks: { mixers: THREE.AnimationMixer[]; emitters: ParticleMesh[] }[] = []
+  let timeline: ReturnType<typeof spellTimeline> | null = null
+  if (spell) {
+    const opts = { animations, ranged: spell.ranged }
+    await Promise.all(timelineClips(spell.info, opts).map(async (id) => {
+      const clips = await loadAnimation(id)
+      if (clips[0]) spellClips.set(id, clips[0])
+    }))
+    timeline = spellTimeline(spell.info, { ...opts, clipMs: (id) => (spellClips.get(id)?.duration ?? 1) * 1000 })
+    for (const id of timeline.missing) notices.push(`no animation ${id} for ${spell.info.name}; it stands for that part`)
+    await Promise.all(timeline.segments.map(async (seg, si) => {
+      segmentModels[si] = []
+      segmentClocks[si] = { mixers: [], emitters: [] }
+      await Promise.all(seg.models.map(async (m, i) => {
+        const node = m.attachment < 0 ? root : root.getObjectByName(`attachment_${m.attachment}`)
+        if (!node) { notices.push(`no attachment ${m.attachment} on the body model for spell model ${m.fileDataId}`); return }
+        let effect
+        try { effect = await loadModel(assets, m.fileDataId) } catch { notices.push(`spell model ${m.fileDataId} is missing`); return }
+        await mount(effect, `spell${si}_${i}_${m.fileDataId}`, {}, 5000 + si * 101 + i * 7, segmentClocks[si])
+        const scene = effect.gltf.scene
+        scene.scale.setScalar(m.scale || 1)
+        scene.position.set(m.offset[0] ?? 0, m.offset[2] ?? 0, -(m.offset[1] ?? 0))
+        scene.visible = false
+        node.add(scene)
+        itemRoots.push(scene)
+        segmentModels[si].push(scene)
+      }))
+    }))
   }
-  if (main.length > 0) {
+
+  // The chosen animation on loop, or the spell's timeline: Stand (ID 0, first variation) comes with the
+  // model. An auto-attack's file holds every swing, played in turn (playInTurn).
+  let mixer: THREE.AnimationMixer | null = null
+  let main: THREE.AnimationClip[] = []
+  if (animId !== 0 && !timeline) main = await loadAnimation(animId)
+  const standMeta = body.meta.animations?.find((a) => a.id === 0 && a.variation === 0 && a.name)
+  const stand = standMeta ? body.gltf.animations.find((c) => c.name === standMeta.name) : undefined
+  if (standMeta && stand) stand.duration = clipSeconds(standMeta.durationMs)
+  if (main.length === 0 && stand) main = [stand]
+  let player: SpellPlayer | null = null
+  if (timeline) {
+    mixer = new THREE.AnimationMixer(root)
+    if (stand) spellClips.set(0, stand)
+    player = createSpellPlayer({
+      mixer, timeline, clips: spellClips, models: segmentModels,
+      // Each segment's effects start over as it starts, so one-shot ones (Thunder Clap's shockwave) play once.
+      onEnter: (i) => {
+        for (const m of segmentClocks[i]?.mixers ?? []) m.setTime(0)
+        for (const e of segmentClocks[i]?.emitters ?? []) e.setTime(0)
+      },
+    })
+  } else if (main.length > 0) {
     mixer = new THREE.AnimationMixer(root)
     playInTurn(mixer, main)
   }
@@ -314,7 +354,8 @@ export async function buildCharacter({ baseLook, dressed, assets, itemSpeed = 0.
     mixer ??= new THREE.AnimationMixer(root)
     mixer.clipAction(c).play()
   }
-  mixer?.update(0)
+  if (player) player.update(0)
+  else mixer?.update(0)
   root.updateMatrixWorld(true)
   // Creature bind poses can be far from how they stand (the Skyborne travel form is five times as tall),
   // so a form frames on its first pose. It is one small mesh, so skinning it on the CPU is cheap.
@@ -327,7 +368,8 @@ export async function buildCharacter({ baseLook, dressed, assets, itemSpeed = 0.
     drawn: { geosets: look.geosets, layerFiles: look.layers.map((l) => l.fileDataId) },
     update(dt) {
       for (const b of billboards) b.bone.quaternion.copy(b.rest)
-      mixer?.update(dt)
+      if (player) player.update(dt)
+      else mixer?.update(dt)
       for (const m of itemMixers) m.update(dt)
       for (const b of billboards) b.local.copy(b.bone.quaternion)
       for (const e of emitters) e.update(dt)
@@ -335,6 +377,7 @@ export async function buildCharacter({ baseLook, dressed, assets, itemSpeed = 0.
     setTime(t) {
       for (const b of billboards) b.bone.quaternion.copy(b.rest)
       mixer?.setTime(t)
+      player?.setTime(t)
       for (const m of itemMixers) m.setTime(t)
       for (const b of billboards) b.local.copy(b.bone.quaternion)
       for (const e of emitters) e.setTime(t)

@@ -36,6 +36,13 @@ export function installTestHooks(stage: () => Stage | null) {
       const node = view(i).root.getObjectByName(name)
       return node ? node.getWorldPosition(new THREE.Vector3()).toArray() : null
     },
+    /** Whether the named node in view i exists and draws: it and every parent are visible. */
+    shown(i: number, name: string) {
+      let node: THREE.Object3D | null | undefined = view(i).root.getObjectByName(name)
+      if (!node) return false
+      for (; node; node = node.parent) if (!node.visible) return false
+      return true
+    },
     drawn: (i: number) => view(i).drawn,
     attached: (i: number) => view(i).attached.map((a) => ({ itemId: a.itemId, attachmentId: a.attachmentId, rootName: a.rootName })),
     /** Each attached item node's matrix in the item root's own space, so body motion cancels out. */

@@ -185,14 +185,21 @@ test('sheathed weapons can go on the hip or the back, and a reload keeps the cho
   await expect(page.getByRole('radiogroup', { name: 'Sheathe one-handers on' }).getByRole('radio', { name: 'Back' })).toHaveAttribute('aria-checked', 'true')
 })
 
-test('casting a spell holds its pose with its effect models on the hands, and the share link keeps it', async ({ page }) => {
+test('casting a spell plays precast then cast, swapping its effect models, and the share link keeps it', async ({ page }) => {
   await openApp(page)
   const spell = page.getByLabel('Spell', { exact: true })
   await expect(spell.locator('optgroup[label="Warlock"] option')).toHaveText(['Shadow Bolt', 'Immolate', 'Drain Life', 'Hellfire', 'Rain of Fire'])
   await spell.selectOption({ label: 'Shadow Bolt' })
   expect(await call(page, (h) => (h.commands.get_look() as { spell?: number }).spell)).toBe(686)
-  // Shadow Bolt's precast hangs model 166807 on both hands (attachments 21 and 22).
-  await settled(page, 1, (h: Hooks) => h.nodeWorld(0, 'spell0_166807') !== null && h.nodeWorld(0, 'spell1_166807') !== null)
+  // Shadow Bolt's precast and cast each hang model 166807 on both hands (attachments 21 and 22),
+  // mounted per segment as spell<segment>_<i>_<model>.
+  await settled(page, 1, (h: Hooks) => h.nodeWorld(0, 'spell0_0_166807') !== null && h.nodeWorld(0, 'spell1_1_166807') !== null)
+  // Half a second in, the 1.7 s precast shows; just past it, the cast's models replace it.
+  await call(page, (h) => h.setTime(0.5))
+  expect(await call(page, (h) => [h.shown(0, 'spell0_0_166807'), h.shown(0, 'spell1_0_166807')])).toEqual([true, false])
+  await call(page, (h) => h.setTime(1.8))
+  expect(await call(page, (h) => [h.shown(0, 'spell0_0_166807'), h.shown(0, 'spell1_0_166807')])).toEqual([false, true])
+  await call(page, (h) => h.resume())
   await expect(page.locator('.notices')).not.toContainText('Shadow Bolt')
   // Choosing an animation stops casting.
   await page.getByLabel('Animation', { exact: true }).selectOption({ index: 1 })
