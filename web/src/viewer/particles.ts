@@ -16,7 +16,8 @@
 
 import type { ParticleCurve, ParticleEmitterMeta, ParticleTrack } from '../api/types'
 
-export const MAX_PARTICLES = 64
+// Room for dense spell effects: the Frostbolt hit peaks near 150 on one emitter (spell casts spec, Step 4).
+export const MAX_PARTICLES = 256
 /** Fixed step for simulateTo, in seconds. */
 const STEP = 1 / 30
 

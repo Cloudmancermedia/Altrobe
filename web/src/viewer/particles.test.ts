@@ -93,6 +93,10 @@ describe('simulation', () => {
     expect(s.particles.length).toBe(MAX_PARTICLES)
   })
 
+  test('the cap leaves room for a dense spell effect (the Frostbolt hit peaks near 150 on one emitter)', () => {
+    expect(MAX_PARTICLES).toBeGreaterThanOrEqual(150)
+  })
+
   test('simulating to a time is repeatable', () => {
     const a = simulateTo(glow(), 9, 2.5).particles.map((p) => p.pos)
     const b = simulateTo(glow(), 9, 2.5).particles.map((p) => p.pos)
