@@ -25,6 +25,24 @@ describe('particle mesh', () => {
     m.dispose()
   })
 
+  test('a world-space emitter (flag 0x10) leaves its particles where they were born as it moves on; a local one carries them', () => {
+    const x = (m: ReturnType<typeof createParticleMesh>) => m.object.geometry.getAttribute('position').getX(0)
+    const run = (flags: number) => {
+      const holder = new THREE.Group()
+      const m = createParticleMesh({ ...emitter(), flags }, null, 7)
+      holder.add(m.object)
+      holder.updateMatrixWorld(true)
+      m.update(0.5)
+      const before = x(m)
+      holder.position.x = 5
+      holder.updateMatrixWorld(true)
+      m.update(0)
+      return x(m) - before
+    }
+    expect(run(0x10)).toBeCloseTo(-5)
+    expect(run(0)).toBeCloseTo(0)
+  })
+
   test('advances on update and keeps drawing', () => {
     const m = createParticleMesh(emitter(), null, 7)
     m.update(0.5)

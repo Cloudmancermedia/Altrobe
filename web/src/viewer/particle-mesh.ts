@@ -7,7 +7,7 @@
 import * as THREE from 'three'
 import type { ParticleEmitterMeta } from '../api/types'
 import { m2Blend } from './m2-material'
-import { MAX_PARTICLES, advance, appearance, simulateTo, type EmitterState } from './particles'
+import { MAX_PARTICLES, WORLD_SPACE, advance, appearance, simulateTo, type EmitterState, type Place } from './particles'
 
 const vertexShader = /* glsl */ `
 attribute vec4 aColor;
@@ -91,14 +91,30 @@ export function createParticleMesh(emitter: ParticleEmitterMeta, texture: THREE.
     material.uniforms.uScale.value = object.matrixWorld.getMaxScaleOnAxis()
   }
 
+  // A world-space emitter's particles are kept in world space from birth and drawn back in the
+  // emitter's space as it is now (spec Step 4, item 3). simulateTo places a replayed past where the
+  // emitter is now, which only differs while it moves.
+  const v = new THREE.Vector3()
+  const linearPart = new THREE.Matrix3()
+  const toLocal = new THREE.Matrix4()
+  const place: Place | undefined = emitter.flags & WORLD_SPACE
+    ? (p) => {
+        p.pos = v.fromArray(p.pos).applyMatrix4(object.matrixWorld).toArray()
+        p.vel = v.fromArray(p.vel).applyMatrix3(linearPart.setFromMatrix4(object.matrixWorld)).toArray()
+      }
+    : undefined
+
   const linear = new THREE.Color()
-  let state: EmitterState = simulateTo(emitter, seed, 0)
+  let state: EmitterState = simulateTo(emitter, seed, 0, place)
   const write = () => {
     const n = state.particles.length
+    if (place) toLocal.copy(object.matrixWorld).invert()
     for (let i = 0; i < n; i++) {
       const p = state.particles[i]
       const a = appearance(emitter, p)
-      position.setXYZ(i, p.pos[0], p.pos[1], p.pos[2])
+      if (place) v.fromArray(p.pos).applyMatrix4(toLocal)
+      else v.fromArray(p.pos)
+      position.setXYZ(i, v.x, v.y, v.z)
       // Curve colours are sRGB like the game's; the shader works in linear space.
       linear.setRGB(a.color[0], a.color[1], a.color[2], THREE.SRGBColorSpace)
       color.setXYZW(i, linear.r, linear.g, linear.b, a.alpha)
@@ -111,8 +127,8 @@ export function createParticleMesh(emitter: ParticleEmitterMeta, texture: THREE.
 
   return {
     object,
-    update(dt) { advance(state, dt); write() },
-    setTime(t) { state = simulateTo(emitter, seed, t); write() },
+    update(dt) { advance(state, dt, place); write() },
+    setTime(t) { state = simulateTo(emitter, seed, t, place); write() },
     dispose() { geometry.dispose(); material.dispose() },
   }
 }

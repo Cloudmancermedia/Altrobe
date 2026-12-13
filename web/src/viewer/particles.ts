@@ -9,9 +9,10 @@
 // With zSource > 0 the direction is away from (0, 0, zSource) instead. Spline and bone generators
 // (3, 4) are not supported and start at the emitter, moving along +z.
 //
-// Particles live in the emitter's space (a child of its bone), so they follow the bone; WoW keeps
-// world-space emitters' particles where they were emitted, which only differs while the bone moves.
-// Not simulated: spin, twinkle, tails, squirt bursts, wind and model particles.
+// Particles live in the emitter's space (a child of its bone), so they follow the bone, except a
+// world-space emitter's (flag 0x10): `place` moves each to world space at birth, so a flying missile
+// leaves its trail behind (particle-mesh.ts). Not simulated: spin, twinkle, tails, squirt bursts, wind
+// and model particles.
 
 import type { ParticleCurve, ParticleEmitterMeta, ParticleTrack } from '../api/types'
 
@@ -121,8 +122,14 @@ export function createState(emitter: ParticleEmitterMeta, seed: number): Emitter
   return { emitter, particles: [], owed: 0, timeMs: 0, random: rng(seed) }
 }
 
+/** Particles move to world space at birth, and stay there as the emitter moves on. */
+export const WORLD_SPACE = 0x10
+
+/** Moves a newborn particle out of the emitter's space, for a world-space emitter. */
+export type Place = (p: Particle) => void
+
 /** Ages and moves the particles by `dt` seconds, drops the dead ones, then emits new ones. */
-export function advance(s: EmitterState, dt: number) {
+export function advance(s: EmitterState, dt: number, place?: Place) {
   const e = s.emitter
   const gravity = sampleTrack(e.tracks.gravity, s.timeMs, [0, 0, 0])
   const drag = e.drag > 0 ? Math.exp(-e.drag * dt) : 1
@@ -140,7 +147,11 @@ export function advance(s: EmitterState, dt: number) {
   // The epsilon keeps floating-point sums such as 30 * (8 / 30) from coming out one short.
   while (s.owed >= 1 - 1e-9) {
     s.owed -= 1
-    if (s.particles.length < MAX_PARTICLES) s.particles.push(spawn(e, s.timeMs, s.random))
+    if (s.particles.length < MAX_PARTICLES) {
+      const p = spawn(e, s.timeMs, s.random)
+      place?.(p)
+      s.particles.push(p)
+    }
   }
 }
 
@@ -148,11 +159,11 @@ export function advance(s: EmitterState, dt: number) {
 const REPLAY = 10
 
 /** The emitter as it looks `t` seconds in, always the same for the same seed and t. */
-export function simulateTo(emitter: ParticleEmitterMeta, seed: number, t: number): EmitterState {
+export function simulateTo(emitter: ParticleEmitterMeta, seed: number, t: number, place?: Place): EmitterState {
   const s = createState(emitter, seed)
   const start = Math.max(t - REPLAY, 0)
   s.timeMs = start * 1000
-  for (let left = Math.max(t, 0) - start; left > 1e-9; left -= STEP) advance(s, Math.min(STEP, left))
+  for (let left = Math.max(t, 0) - start; left > 1e-9; left -= STEP) advance(s, Math.min(STEP, left), place)
   return s
 }
 
