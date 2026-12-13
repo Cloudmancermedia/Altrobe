@@ -146,8 +146,9 @@ function AnimationPresets({ look, animations }: { look: Look; animations: Animat
 }
 
 /**
- * Cast a spell: the five for the character's class (Identity panel), or every class's, grouped, when no
- * class is picked. Casting replaces the animation (Phase 3 — Spell Casts Spec).
+ * Cast a spell: the abilities of the character's class (Identity panel) grouped by talent tree, or every
+ * class's, grouped by class and tree, when no class is picked. Casting replaces the animation (Phase 3 —
+ * Spell Casts Spec).
  */
 function SpellPicker({ characters, look }: { characters: CharactersResponse; look: Look }) {
   const [spells, setSpells] = useState<SpellInfo[]>([])
@@ -155,15 +156,20 @@ function SpellPicker({ characters, look }: { characters: CharactersResponse; loo
   if (spells.length === 0) return null
   const classId = look.identity?.classId
   const classNames = new Map(characters.races.flatMap((r) => r.classes).map((c) => [c.classId, c.name]))
-  const groups = [...new Set(spells.map((s) => s.classId))].filter((c) => !classId || c === classId)
+  // The list comes ordered by class, then tree, then name.
+  const groups = new Map<string, SpellInfo[]>()
+  for (const s of spells.filter((s) => !classId || s.classId === classId)) {
+    const label = classId ? s.tree : `${classNames.get(s.classId) ?? `Class ${s.classId}`} · ${s.tree}`
+    groups.set(label, [...(groups.get(label) ?? []), s])
+  }
   return (
     <div className="picker">
       <label htmlFor="spell">Spell</label>
       <select id="spell" value={look.spell ?? 0} onChange={(e) => commands.set_spell(Number(e.target.value) || null)}>
         <option value={0}>No spell</option>
-        {groups.map((c) => (
-          <optgroup key={c} label={classNames.get(c) ?? `Class ${c}`}>
-            {spells.filter((s) => s.classId === c).map((s) => <option key={s.spellId} value={s.spellId}>{s.name}</option>)}
+        {[...groups].map(([label, list]) => (
+          <optgroup key={label} label={label}>
+            {list.map((s) => <option key={s.spellId} value={s.spellId}>{s.name}</option>)}
           </optgroup>
         ))}
       </select>

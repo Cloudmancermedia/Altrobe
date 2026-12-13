@@ -190,6 +190,12 @@
   "db2FileDataID": 1122117
  },
  {
+  "tableName": "SkillLine",
+  "tableHash": "B53DC9D6",
+  "dbcFileDataID": 841726,
+  "db2FileDataID": 1240935
+ },
+ {
   "tableName": "SkillLineAbility",
   "tableHash": "FF4446F6",
   "dbcFileDataID": 801759,
@@ -223,6 +229,12 @@
   "tableName": "SpellName",
   "tableHash": "46C66698",
   "db2FileDataID": 1990283
+ },
+ {
+  "tableName": "SpellShapeshift",
+  "tableHash": "BC91EA17",
+  "dbcFileDataID": 801806,
+  "db2FileDataID": 1139929
  },
  {
   "tableName": "SpellVisual",

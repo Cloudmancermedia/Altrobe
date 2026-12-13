@@ -369,3 +369,21 @@ public class McpTests : IAsyncLifetime
         await Assert.ThrowsAnyAsync<Exception>(() => ws.ConnectAsync(new Uri("ws://127.0.0.1:5161/api/v1/session"), Ct));
     }
 }
+
+public class CastSpellTests
+{
+    static Altrobe.Core.Spells.SpellInfo S(int id, string name, int classId) =>
+        new(id, name, classId, "Tree", [id], 0, 0, false, [], false, null, [], null);
+
+    [Fact]
+    public void AMissingSpellSuggestsOnlyTheNamesLikeIt()
+    {
+        var spells = new[] { S(133, "Fireball", 8), S(2136, "Fire Blast", 8), S(686, "Shadow Bolt", 9), S(1, "Frostbolt", 8) };
+        var message = McpTools.NoSpell(spells, "fire");
+        Assert.Contains("Fireball", message);
+        Assert.Contains("Fire Blast", message);
+        Assert.DoesNotContain("Shadow Bolt", message);
+        Assert.DoesNotContain("Frostbolt", message);
+        Assert.DoesNotContain("Shadow Bolt", McpTools.NoSpell(spells, "zzz"));
+    }
+}

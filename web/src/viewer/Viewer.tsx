@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { animUrl, getSpells, modelUrl, textureUrl } from '../api/client'
+import { castForm } from '../spells/spells'
 import type { ResolvedItem, SpellInfo } from '../api/types'
 import type { Look, View } from '../look/look'
 import { buildCharacter, type AssetUrls } from './character'
@@ -116,31 +117,34 @@ function StageCell({ stage, cell, count, look, itemSpeed, onNotices, onResolved,
     if (!view) return
     let cancelled = false
     ;(async () => {
-      const prepared = await prepareCharacter(cell.spec, { ...look, items: worn.items, hide: worn.hide, sheathed: cell.sheathed, sheatheOnBack: cell.sheatheOnBack, custom }, cell.main)
+      const animNotices: string[] = []
+      // A spell plays its cast round and round, in place of the animation (Phase 3 — Spell Casts Spec, Step 2),
+      // in the druid form it is cast in: Claw as a cat, a shapeshift as its form, Wrath as the chosen moonkin.
+      const info = cell.spell ? (await getSpells().catch(() => [])).find((s) => s.spellId === cell.spell || s.ranks.includes(cell.spell!)) : undefined
+      if (cell.spell && !info) animNotices.push(`spell ${cell.spell} is not in this build's spell list`)
+      const spec = info ? { ...cell.spec, form: castForm(info, cell.spec.form) } : cell.spec
+      if (cancelled) return
+      const prepared = await prepareCharacter(spec, { ...look, items: worn.items, hide: worn.hide, sheathed: cell.sheathed, sheatheOnBack: cell.sheatheOnBack, custom }, cell.main)
       if (cancelled) return
       onResolved?.(prepared.resolved)
       // The look names an animation; each character plays it if its body model has it, else stands.
-      const animNotices: string[] = []
       const animations = prepared.baseLook.animations ?? []
       let anim = cell.anim ? animations.find((a) => a.name.toLowerCase() === cell.anim!.toLowerCase()) : undefined
       if (cell.anim && !anim) animNotices.push(`${cell.label} has no ${cell.anim} animation; it stands`)
-      // A spell plays its cast round and round, in place of the animation (Phase 3 — Spell Casts Spec, Step 2).
       let spell: { info: SpellInfo; ranged: 'bow' | 'rifle' } | undefined
-      if (cell.spell) {
-        const info = (await getSpells().catch(() => [])).find((s) => s.spellId === cell.spell || s.ranks.includes(cell.spell!))
-        if (!info) animNotices.push(`spell ${cell.spell} is not in this build's spell list`)
-        else {
-          // A hunter shot plays the ranged attack for the weapon worn: a bow (subclass 2) or a gun or crossbow.
-          const ranged = prepared.resolved.find((r) => r.itemId === worn.items.ranged)
-          spell = { info, ranged: ranged && ranged.itemSubclass !== 2 ? 'rifle' : 'bow' }
-          anim = undefined
-        }
+      if (info) {
+        // A ranged shot plays the ranged attack for the weapon worn: a bow (subclass 2) or a gun or crossbow.
+        const ranged = prepared.resolved.find((r) => r.itemId === worn.items.ranged)
+        spell = { info, ranged: ranged && ranged.itemSubclass !== 2 ? 'rifle' : 'bow' }
+        anim = undefined
       }
       if (cancelled) return
       const character = await buildCharacter({ baseLook: prepared.baseLook, dressed: prepared.dressed, assets: assets(prepared.baseLook.build), itemSpeed, animId: anim?.id, spell })
       if (cancelled) { character.dispose(); return }
-      const reframe = framedSpec.current !== specKey
-      framedSpec.current = specKey
+      // A spell that changes form frames the new shape, as choosing that form does.
+      const framed = `${specKey}:${spec.form ?? ''}`
+      const reframe = framedSpec.current !== framed
+      framedSpec.current = framed
       view.setCharacter(character, reframe ? camViewRef.current : null)
       onNotices(cell.key, [...prepared.notices, ...animNotices, ...character.notices])
       setDone({ key: loadKey, state: 'ready' })

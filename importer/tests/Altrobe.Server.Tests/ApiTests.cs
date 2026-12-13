@@ -172,7 +172,7 @@ public class ApiTests : IClassFixture<ApiTests.Fixture>
     [Fact]
     public async Task SpellsAnswerAsAListForEveryClassOrOne()
     {
-        // The fake install has no spell tables, so no pick resolves; SpellCatalogTests covers the resolving.
+        // The fake install has no spell tables, so no class has spells; SpellCatalogTests covers the library.
         var client = await _app.Installed();
         Assert.Empty((await Body(await client.GetAsync("/api/v1/spells"))).EnumerateArray());
         Assert.Empty((await Body(await client.GetAsync("/api/v1/spells?class=8"))).EnumerateArray());

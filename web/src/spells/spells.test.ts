@@ -1,12 +1,12 @@
 import { describe, expect, test } from 'vitest'
 import type { AnimationInfo, SpellInfo, SpellKit } from '../api/types'
-import { segmentAt, spellTimeline, timelineClips, type TimelineOptions } from './spells'
+import { castForm, segmentAt, spellTimeline, timelineClips, type TimelineOptions } from './spells'
 
 const model = (fileDataId: number, attachment: number) => ({ fileDataId, attachment, scale: 1, offset: [0, 0, 0], rotation: [0, 0, 0] })
 const kit = (start: number, target: number, anim: number | null, ...models: ReturnType<typeof model>[]): SpellKit =>
   ({ kit: start * 100 + target, start, end: start === 3 || start === 6 ? 13 : start + 1, target, anim, models })
-const spell = (kits: SpellKit[], castMs = 0, durationMs = 0): SpellInfo =>
-  ({ spellId: 1, name: 'x', classId: 8, ranks: [1], castMs, durationMs, kits, missile: null })
+const spell = (kits: SpellKit[], castMs = 0, durationMs = 0, over: Partial<SpellInfo> = {}): SpellInfo =>
+  ({ spellId: 1, name: 'x', classId: 8, tree: 'Fire', ranks: [1], castMs, durationMs, ranged: false, forms: [], needsForm: false, shiftsTo: null, kits, missile: null, ...over })
 
 // Body animations by AnimationData ID: Stand, the spell casts and the ranged ones.
 const ANIMS: AnimationInfo[] = [
@@ -50,11 +50,11 @@ describe('spellTimeline', () => {
     expect(shape(t)).toEqual([['precast', 0, 2000, 52, true], ['channel', 2000, 6000, 125, true], ['rest', 6000, 7500, 0, true]])
   })
 
-  test('a hunter shot has no caster kit: it plays the ranged attack for the weapon, after a ready pose for an aimed shot', () => {
-    const arcaneShot = spell([kit(6, 1, null, model(1, 34)), kit(6, 2, null, model(2, 34))])
+  test('a ranged shot plays the ranged attack for the weapon, after a ready pose for an aimed shot', () => {
+    const arcaneShot = spell([kit(6, 1, null, model(1, 34)), kit(6, 2, null, model(2, 34))], 0, 0, { ranged: true })
     expect(shape(spellTimeline(arcaneShot, opts()))).toEqual([['cast', 0, 1000, 46, false], ['rest', 1000, 2500, 0, true]])
     expect(spellTimeline(arcaneShot, opts({ ranged: 'rifle' })).segments[0].animId).toBe(49)
-    const aimedShot = spell(arcaneShot.kits, 2000)
+    const aimedShot = spell(arcaneShot.kits, 2000, 0, { ranged: true })
     expect(shape(spellTimeline(aimedShot, opts()))).toEqual([['precast', 0, 2000, 29, true], ['cast', 2000, 3000, 46, false], ['rest', 3000, 4500, 0, true]])
   })
 
@@ -70,6 +70,42 @@ describe('spellTimeline', () => {
 
   test('timelineClips lists the clips to load: every segment\'s animation but Stand', () => {
     expect(timelineClips(fireball, opts())).toEqual([51, 53])
+  })
+})
+
+describe('spellTimeline, effects on the caster', () => {
+  test('an ability with nothing but an effect landing on the caster shows it standing (Shield Wall, the druid\'s forms)', () => {
+    const shieldWall = spell([kit(6, 1, null, model(5, 0)), kit(6, 2, null, model(6, 0))])
+    const t = spellTimeline(shieldWall, opts())
+    expect(shape(t)).toEqual([['cast', 0, 1200, 0, true], ['rest', 1200, 2700, 0, true]])
+    expect(t.segments[0].models.map((m) => m.fileDataId)).toEqual([5])
+  })
+})
+
+describe('castForm', () => {
+  const claw = spell([], 0, 0, { forms: ['cat'], needsForm: true })
+  const maul = spell([], 0, 0, { forms: ['bear'], needsForm: true })
+  const wrath = spell([], 0, 0, { forms: ['moonkin'] })
+  const faerieFire = spell([], 0, 0, { forms: ['cat', 'bear', 'moonkin'] })
+  const catForm = spell([], 0, 0, { shiftsTo: 'cat' })
+
+  test('an ability that needs a form shows it, and a shapeshift shows the form it turns into', () => {
+    expect(castForm(claw, undefined)).toBe('cat')
+    expect(castForm(claw, 'bear')).toBe('cat')
+    expect(castForm(maul, 'moonkin')).toBe('bear')
+    expect(castForm(catForm, undefined)).toBe('cat')
+  })
+
+  test('an ability the chosen form can cast keeps it; one it can\'t shows the caster form', () => {
+    expect(castForm(wrath, 'moonkin')).toBe('moonkin')
+    expect(castForm(wrath, undefined)).toBeUndefined()
+    expect(castForm(wrath, 'cat')).toBeUndefined()
+    expect(castForm(faerieFire, 'bear')).toBe('bear')
+    expect(castForm(fireball, 'travel')).toBeUndefined()
+  })
+
+  test('without a spell the chosen form stays', () => {
+    expect(castForm(undefined, 'travel')).toBe('travel')
   })
 })
 

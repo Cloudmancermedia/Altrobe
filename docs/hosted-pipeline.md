@@ -34,7 +34,7 @@ Under the output folder:
 | `{product}/{build}/catalog.json`, `sets.json` | the item catalog and sets, for search in the browser; items Forever added carry `newInForever` |
 | `{product}/{build}/notable.json` | notable sets per race and class, new-in-Forever sets last |
 | `{product}/{build}/set-pieces.json` | every item that is a piece of some set |
-| `{product}/{build}/spells.json` | the Spell picker: each class's five spells (`Catalog/spell-picks.json`) with their ranks, cast time and visual kits (animation and effect models per event), from `SpellCatalog`; a pick that's missing or whose ranks look different fails the bake |
+| `{product}/{build}/spells.json` | the Spell picker: every class ability the trainers teach that has a visual on the caster, or is a ranged shot, grouped by talent tree, from `SpellCatalog` (SkillLineAbility, SkillLine, SpellShapeshift and the visual tables). Each has its ranks, cast time, druid forms, and visual kits (animation and effect models per event). Pet training, the rune and engraving lines, and passives are left out. A class with no abilities fails the bake |
 | `{product}/{build}/popular-weapons.json` | the Weapons tab: `all` (no class) and each class ID, from `Catalog/popular-weapons.json`, ending with every rare or epic weapon, shield and held item Forever added (`newInForever`), highest item level first, read from the catalog; a bad ID in the list, or one made for other classes, fails the bake |
 | `{product}/{build}/titles.json`, `names.json` | titles and the random-name lists |
 | `{product}/{build}/items/{itemId}.json` | the item resolved for every race, sex and body kind |

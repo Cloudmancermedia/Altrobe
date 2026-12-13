@@ -2,6 +2,7 @@ using System.ComponentModel;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Altrobe.Core.Catalog;
+using Altrobe.Core.Spells;
 using ModelContextProtocol;
 using ModelContextProtocol.Server;
 
@@ -33,8 +34,9 @@ public sealed class McpTools(AppState state, TabSession tab)
           (all of tier 1 and tier 2 in the beta). Show them when asked, and say the build has no name for the
           pieces rather than inventing one; the set name is real.
         - set_animation makes every character play an animation, such as Run; list_animations lists them.
-        - cast_spell makes every character hold a spell's cast pose with its effects, such as Fireball or Shadow Bolt.
-          Each class has five spells; casting replaces the animation.
+        - cast_spell makes every character cast a spell over and over with its effects, such as Fireball or Shadow Bolt.
+          Each class has its abilities with a visual, druid forms included (Claw casts as a cat); casting
+          replaces the animation.
         - To describe the look in words, start from describe_look and keep to the items it names.
         - Race IDs come from list_characters. Customization option and choice IDs come from get_look.
         - Weapons have a type (sword, axe, ...) and hands (one-hand, two-hand, ...). A two-hander in the main
@@ -290,7 +292,7 @@ public sealed class McpTools(AppState state, TabSession tab)
         Tab("set_animation", new() { ["name"] = name }, ct);
 
     [McpServerTool(Name = "cast_spell")]
-    [Description("World of Warcraft: Forever dressing room (Altrobe). Every character holds a spell's cast pose with its effects, such as Fireball, Shadow Bolt or Holy Light. Each class has five; an empty name stops casting.")]
+    [Description("World of Warcraft: Forever dressing room (Altrobe). Every character casts a spell over and over with its effects, such as Fireball, Shadow Bolt or Claw. Each class has its abilities, and a druid's cast in their form; an empty name stops casting.")]
     public Task<string> CastSpell([Description("Spell name (any rank's name) or spell ID; empty to stop")] string spell, [Description("Class ID, when the name alone is not enough")] int? classId, CancellationToken ct)
     {
         if (string.IsNullOrWhiteSpace(spell)) return Tab("set_spell", new() { ["spellId"] = null }, ct);
@@ -298,9 +300,17 @@ public sealed class McpTools(AppState state, TabSession tab)
         var match = int.TryParse(spell.Trim(), out var id)
             ? spells.FirstOrDefault(s => s.SpellId == id || s.Ranks.Contains(id))
             : spells.FirstOrDefault(s => string.Equals(s.Name, spell.Trim(), StringComparison.OrdinalIgnoreCase) && (classId is null || s.ClassId == classId));
-        if (match == null)
-            throw new McpException($"No spell \"{spell}\" in the spell list. The spells: {string.Join(", ", spells.Select(s => s.Name))}.");
+        if (match == null) throw new McpException(NoSpell(spells, spell));
         return Tab("set_spell", new() { ["spellId"] = match.SpellId }, ct);
+    }
+
+    /// <summary>The error for a spell name not in the list: the names that contain it, since the list runs to hundreds.</summary>
+    public static string NoSpell(IEnumerable<SpellInfo> spells, string spell)
+    {
+        var like = spells.Select(s => s.Name).Where(n => n.Contains(spell.Trim(), StringComparison.OrdinalIgnoreCase)).Distinct().Take(20).ToList();
+        return like.Count > 0
+            ? $"No spell \"{spell}\" in the spell list. Spells like it: {string.Join(", ", like)}."
+            : $"No spell \"{spell}\" in the spell list. Use the ability's name as the game shows it, such as Fireball or Claw.";
     }
 
     [McpServerTool(Name = "share_link", ReadOnly = true)]

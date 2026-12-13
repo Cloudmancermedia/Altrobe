@@ -41,12 +41,14 @@ public static class GameTableNames
     // Spells (Phase 3 — Spell Casts Spec).
     public const string AnimKit = nameof(AnimKit);
     public const string AnimKitSegment = nameof(AnimKitSegment);
+    public const string SkillLine = nameof(SkillLine);
     public const string SkillLineAbility = nameof(SkillLineAbility);
     public const string Spell = nameof(Spell);
     public const string SpellCastTimes = nameof(SpellCastTimes);
     public const string SpellDuration = nameof(SpellDuration);
     public const string SpellMisc = nameof(SpellMisc);
     public const string SpellName = nameof(SpellName);
+    public const string SpellShapeshift = nameof(SpellShapeshift);
     public const string SpellVisual = nameof(SpellVisual);
     public const string SpellVisualAnim = nameof(SpellVisualAnim);
     public const string SpellVisualEffectName = nameof(SpellVisualEffectName);
@@ -65,6 +67,6 @@ public static class GameTableNames
         ChrModelTextureLayer, ChrRaceXChrModel, ChrRaces, ComponentModelFileData, ComponentTextureFileData,
         CreatureDisplayInfo, CreatureModelData, HelmetGeosetData, Item, ItemAppearance, ItemDisplayInfo,
         ItemDisplayInfoMaterialRes, ItemModifiedAppearance, ItemSet, ItemSparse, ItemVisuals, ModelFileData, NameGen, TextureFileData,
-        AnimKit, AnimKitSegment, SkillLineAbility, Spell, SpellCastTimes, SpellDuration, SpellMisc, SpellName, SpellVisual, SpellVisualAnim, SpellVisualEffectName, SpellVisualEvent, SpellVisualKit, SpellVisualKitEffect, SpellVisualKitModelAttach, SpellVisualMissile, SpellXSpellVisual,
+        AnimKit, AnimKitSegment, SkillLine, SkillLineAbility, Spell, SpellCastTimes, SpellDuration, SpellMisc, SpellName, SpellShapeshift, SpellVisual, SpellVisualAnim, SpellVisualEffectName, SpellVisualEvent, SpellVisualKit, SpellVisualKitEffect, SpellVisualKitModelAttach, SpellVisualMissile, SpellXSpellVisual,
     ];
 }

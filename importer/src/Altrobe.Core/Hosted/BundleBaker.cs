@@ -123,21 +123,24 @@ public static class BundleBaker
         "Special1H", "Special2H", "SpecialUnarmed", "ShieldBash", "Kick", "Whirlwind", "BattleRoar",
         // Ranged (Classic crossbows use the rifle animations; AttackCrossbow came later)
         "ReadyBow", "AttackBow", "ReadyRifle", "AttackRifle", "ReadyThrown", "AttackThrown",
-        // Spells (Phase 3 — Spell Casts Spec): Thunder Clap's stomp and Recklessness's roar, and how a target
-        // takes a hit (Step 3).
-        "DragonStomp", "EmoteRoar", "CombatWound", "CombatCritical",
+        // Spells (Phase 3 — Spell Casts Spec): Thunder Clap's stomp, Recklessness's roar, a trap's kneel, Call
+        // Pet's shout, Shank, a conjure's use loop, and how a target takes a hit (Step 3). Summon Hawk and
+        // Mutilate (runes) ask for later clips (209, 212), left out like every non-Classic one: they stand.
+        "DragonStomp", "EmoteRoar", "EmoteKneel", "EmoteShout", "AttackOffPierce",
+        "UseStandingStart", "UseStandingLoop", "UseStandingEnd", "CombatWound", "CombatCritical",
         // Mounted (the rider's pose; the mount's own animations come with mounts) and emotes
         "Mount", "MountSpecial", "EmoteWave", "EmoteCheer", "EmoteDance", "EmoteLaugh",
     ];
     public static readonly IReadOnlyList<int> Animations = Ids(AnimationList);
 
-    // Druid forms: movement, prowl, each form's named attacks, and the moonkin's casts.
+    // Druid forms: movement, prowl, each form's named attacks, and the moonkin's casts and channels.
     public static readonly IReadOnlyList<int> FormAnimations = Ids([
         "Stand", "Walk", "Run", "Walkbackwards", "ShuffleLeft", "ShuffleRight", "Sprint", "JumpStart", "Jump", "JumpEnd", "JumpLandRun",
         "StealthStand", "StealthWalk", "ReadyUnarmed", "AttackUnarmed",
-        "DruidCatClaw", "DruidCatRake", "DruidCatRip", "DruidCatPounce", "DruidCatRavage",
+        "DruidCatClaw", "DruidCatRake", "DruidCatRip", "DruidCatPounce", "DruidCatRavage", "DruidCatCower",
         "DruidBearMaul", "DruidBearSwipe", "DruidBearBite", "DruidBearBash", "BattleRoar",
-        "SpellCastDirected", "SpellCastOmni", "EmoteRoar", "EmoteDance",
+        "ReadySpellDirected", "ReadySpellOmni", "SpellCastDirected", "SpellCastOmni", "ChannelCastDirected", "ChannelCastOmni",
+        "EmoteRoar", "EmoteDance",
     ]);
 
     static List<int> Ids(IEnumerable<string> names) =>

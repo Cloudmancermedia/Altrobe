@@ -77,7 +77,7 @@ public class BundleBakerTests : IDisposable
         public IReadOnlyList<string> WeaponProblems { get; init; } = [];
 
         // Fireball for the mage: its cast kit hangs model 7300 on both hands.
-        public IReadOnlyList<SpellInfo> Spells { get; } = [new(133, "Fireball", 8, [133], 1500, 0,
+        public IReadOnlyList<SpellInfo> Spells { get; } = [new(133, "Fireball", 8, "Fire", [133], 1500, 0, false, [], false, null,
             [new SpellKit(38, 3, 13, 1, 53, [new SpellModel(7300, 21, 1, [0, 0, 0], [0, 0, 0]), new SpellModel(7300, 22, 1, [0, 0, 0], [0, 0, 0])])], null)];
         public IReadOnlyList<int> SpellModels => [7300];
         public IReadOnlyList<string> SpellProblems { get; init; } = [];
@@ -280,9 +280,9 @@ public class BundleBakerTests : IDisposable
     [Fact]
     public async Task ASpellProblemFailsTheBake()
     {
-        var r = await BundleBaker.BakeAsync(new FakeSource(Path.Combine(_root, "converted")) { SpellProblems = ["Fireball (133): rank 145 has visual 999, not 67"] }, new BakeOptions(Out));
+        var r = await BundleBaker.BakeAsync(new FakeSource(Path.Combine(_root, "converted")) { SpellProblems = ["class 8 has no spells with a visual"] }, new BakeOptions(Out));
         Assert.False(r.Ok);
-        Assert.Contains(r.Failures, f => f.Contains("spells.json") && f.Contains("rank 145"));
+        Assert.Contains(r.Failures, f => f.Contains("spells.json") && f.Contains("class 8 has no spells"));
     }
 
     [Fact]

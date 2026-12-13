@@ -1,7 +1,7 @@
 import type { AnimationInfo, SpellInfo, SpellKit, SpellModel } from '../api/types'
 
 // Visual events (SpellVisualEvent.StartEvent): 1 precast, 3 cast, 11 channel (Phase 3 — Spell Casts Spec).
-const PRECAST = 1, CAST = 3, CHANNEL = 11
+const PRECAST = 1, CAST = 3, IMPACT = 6, AURA = 7, CHANNEL = 11
 const CASTER = 1
 const STAND = 0
 
@@ -12,6 +12,8 @@ const FALLBACK: Record<number, number[]> = { 51: [52, 31], 52: [31], 53: [54, 33
 export const REST_MS = 1500
 /** The crossfade between one phase's clip and the next (Step 2). */
 export const FADE_MS = 150
+/** How long an ability whose only effect lands on the caster (Shield Wall, a shapeshift) shows it. */
+export const SELF_MS = 1200
 
 export interface TimelineOptions {
   /** The body's animations, by AnimationData ID. */
@@ -47,8 +49,9 @@ export interface Timeline {
  * One cast of `spell`, in phases (Step 2): the precast clip loops while the cast bar fills (`castMs`;
  * an instant skips it even when its visual has one, as Frost Nova's does), then a channel holds its clip
  * for the spell's duration, or the cast clip plays once, then the caster stands. Each phase shows its
- * own kit's models. A hunter shot's visual has no caster kit, so it plays the ranged attack for the
- * weapon, after the ready pose when it has a cast time (Aimed Shot).
+ * own kit's models. A ranged shot plays the ranged attack for the weapon, after the ready pose when it
+ * has a cast time (Aimed Shot). An ability with no cast kit whose effect lands on the caster (Shield
+ * Wall, a druid's shapeshift) shows that effect while the caster stands.
  */
 export function spellTimeline(spell: SpellInfo, { animations, clipMs, ranged = 'bow' }: TimelineOptions): Timeline {
   const has = new Set(animations.map((a) => a.id))
@@ -67,7 +70,10 @@ export function spellTimeline(spell: SpellInfo, { animations, clipMs, ranged = '
   const cast = kitAt(CAST, CASTER)
   // Channel kits put the caster's hand glows on TargetType 2 (spec, "Not verified"), so any target counts.
   const channel = kitAt(CHANNEL)
-  const shot = !precast && !cast && !channel
+  const shot = spell.ranged && !channel
+  const self = !precast && !cast && !channel && !shot
+    ? spell.kits.find((k) => (k.start === IMPACT || k.start === AURA) && k.target === CASTER && k.models.length > 0)
+    : undefined
 
   const segments: Segment[] = []
   let at = 0
@@ -88,6 +94,8 @@ export function spellTimeline(spell: SpellInfo, { animations, clipMs, ranged = '
   } else if (cast) {
     const animId = resolve(cast.anim)
     add('cast', clipMs(animId), animId, false, cast.models)
+  } else if (self) {
+    add('cast', SELF_MS, resolve(self.anim), true, self.models)
   }
   add('rest', REST_MS, STAND, true, [])
   return { segments, cycleMs: at, missing }
@@ -104,4 +112,16 @@ export function segmentAt(timeline: Timeline, ms: number): { index: number; loca
   const t = ((ms % timeline.cycleMs) + timeline.cycleMs) % timeline.cycleMs
   const index = Math.max(0, timeline.segments.findIndex((s) => t >= s.from && t < s.to))
   return { index, localMs: t - timeline.segments[index].from }
+}
+
+/**
+ * The druid form a character shows while casting `spell`, given the form chosen in the look: a shapeshift
+ * shows the form it turns into, an ability that needs a form shows one (the chosen one when it can), and
+ * one the chosen form can't cast shows the caster form (undefined). With no spell the chosen form stays.
+ */
+export function castForm<F extends string>(spell: SpellInfo | undefined, form: F | undefined): F | undefined {
+  if (!spell) return form
+  if (spell.shiftsTo) return spell.shiftsTo as F
+  if (form !== undefined && spell.forms.includes(form)) return form
+  return spell.needsForm ? (spell.forms[0] as F) : undefined
 }

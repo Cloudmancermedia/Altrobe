@@ -188,7 +188,8 @@ test('sheathed weapons can go on the hip or the back, and a reload keeps the cho
 test('casting a spell plays precast then cast, swapping its effect models, and the share link keeps it', async ({ page }) => {
   await openApp(page)
   const spell = page.getByLabel('Spell', { exact: true })
-  await expect(spell.locator('optgroup[label="Warlock"] option')).toHaveText(['Shadow Bolt', 'Immolate', 'Drain Life', 'Hellfire', 'Rain of Fire'])
+  // With no class picked, each class's abilities are grouped by class and talent tree.
+  await expect(spell.locator('optgroup[label^="Warlock · "] option', { hasText: /^Shadow Bolt$/ })).toHaveCount(1)
   await spell.selectOption({ label: 'Shadow Bolt' })
   expect(await call(page, (h) => (h.commands.get_look() as { spell?: number }).spell)).toBe(686)
   // Shadow Bolt's precast and cast each hang model 166807 on both hands (attachments 21 and 22),
@@ -547,4 +548,18 @@ test('a druid form loads from the bundle with every request answered', async ({ 
   await page.getByRole('group', { name: 'Quick animations' }).getByRole('button', { name: 'Maul', exact: true }).click()
   await settled(page, 1)
   await expect(page.getByLabel('Animation', { exact: true })).toHaveValue('DruidBearMaul')
+})
+
+test('a druid ability casts in its form: Claw shows the cat, and no spell brings the caster back', async ({ page }) => {
+  await openApp(page)
+  await page.getByLabel('Race').selectOption('6')
+  await settled(page, 1)
+  // A caster's skin is composited from layers; a form model's is not.
+  expect((await call(page, (h) => h.drawn(0))).layerFiles.length).toBeGreaterThan(0)
+  const spell = page.getByLabel('Spell', { exact: true })
+  await spell.selectOption({ label: 'Claw' })
+  await settled(page, 1, (h: Hooks) => h.drawn(0).layerFiles.length === 0)
+  await expect(page.locator('.notices')).not.toContainText('Claw')
+  await spell.selectOption({ label: 'No spell' })
+  await settled(page, 1, (h: Hooks) => h.drawn(0).layerFiles.length > 0)
 })
