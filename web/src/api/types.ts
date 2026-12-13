@@ -169,6 +169,10 @@ export interface MountChoice {
   textures: number[]
   /** The size the game draws the mount at (the creature display's scale times its model's). */
   scale: number
+  /** Classic Era doesn't have the spell it comes from. Absent when false. */
+  newInForever?: boolean
+  /** Its model can't be read from this build: unreleased models ship encrypted. Absent when false. */
+  locked?: boolean
 }
 export interface MountsResponse {
   build: string

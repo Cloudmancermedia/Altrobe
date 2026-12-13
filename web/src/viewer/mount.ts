@@ -10,7 +10,7 @@ const SKIN_SLOTS = [11, 12, 13]
 /** The mount's base look, dressing and display scale, or null when the build has no such mount. */
 export function mountCharacter(mounts: MountsResponse, mountId: number, spec: Pick<CharacterSpec, 'race' | 'sex' | 'models'>): { baseLook: BaseLook; dressed: Dressed; scale: number } | null {
   const mount = mounts.mounts.find((m) => m.mountId === mountId)
-  if (!mount) return null
+  if (!mount || mount.locked) return null
   const replaceableTextures: Record<number, number> = {}
   mount.textures.forEach((t, i) => { if (t > 0 && SKIN_SLOTS[i]) replaceableTextures[SKIN_SLOTS[i]] = t })
   return {
@@ -23,6 +23,14 @@ export function mountCharacter(mounts: MountsResponse, mountId: number, spec: Pi
     dressed: { layers: [], geosets: [], geosetChanges: [], replaceableTextures, attachments: [], notes: [] },
     scale: mount.scale,
   }
+}
+
+/** Why mountCharacter() gave nothing for `mountId`: a mount the build doesn't have, or a locked model. */
+export function mountNotice(mounts: MountsResponse, mountId: number): string {
+  const mount = mounts.mounts.find((m) => m.mountId === mountId)
+  return mount?.locked
+    ? `the ${mount.name} model is locked in this build (unreleased); showing the character on foot`
+    : `mount ${mountId} is not in this build; showing the character on foot`
 }
 
 const named = (list: AnimationInfo[], name: string) => list.find((a) => a.name.toLowerCase() === name.toLowerCase())

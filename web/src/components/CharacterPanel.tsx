@@ -2,7 +2,7 @@ import type { AnimationInfo, CharactersResponse, ModelSet } from '../api/types'
 import { commands, useEditing } from '../app-state'
 import { useAnimations, useBaseLook, useForms, useItemSubclass, useMounts } from '../hooks'
 import { animationPresets } from '../presets'
-import { ANIMATION_GROUPS, animationGroup, animationLabel, animationOrder, FORM_LABELS, formChoiceLabel, formGroups, pickCharacter, racesByFaction, sexLabel, type Faction } from '../labels'
+import { ANIMATION_GROUPS, animationGroup, animationLabel, animationOrder, FORM_LABELS, formChoiceLabel, formGroups, mountGroups, mountLabel, pickCharacter, racesByFaction, sexLabel, type Faction } from '../labels'
 import { VIEWS, type Form, type Look } from '../look/look'
 import { formChoiceFor } from '../viewer/form'
 import { companionChoices, panelOptions } from '../viewer/customize'
@@ -131,7 +131,11 @@ function MountPicker({ mount }: { mount?: number }) {
       <label htmlFor="mount">Mount</label>
       <select id="mount" value={mount ?? ''} onChange={(e) => commands.edit.set_mount(e.target.value ? Number(e.target.value) : null)}>
         <option value="">On foot</option>
-        {mounts.mounts.map((m) => <option key={m.mountId} value={m.mountId}>{m.name}</option>)}
+        {mountGroups(mounts.mounts).map((g) => (
+          <optgroup key={g.label} label={g.label}>
+            {g.mounts.map((m) => <option key={m.mountId} value={m.mountId} disabled={m.locked}>{mountLabel(m)}</option>)}
+          </optgroup>
+        ))}
       </select>
     </div>
   )

@@ -5,7 +5,7 @@ import { checkAgainstData, choicesFrom, defaultsFrom, dressStateFor, type Form, 
 import { customize } from './customize'
 import { dress, type Dressed } from './dress'
 import { formCharacter } from './form'
-import { mountCharacter } from './mount'
+import { mountCharacter, mountNotice } from './mount'
 
 export interface CharacterSpec {
   race: number
@@ -41,7 +41,7 @@ export async function prepareCharacter(spec: CharacterSpec, look: Look, main: bo
   }
   const [baseLook, mount] = await Promise.all([getBaseLook(spec.race, spec.sex, spec.models), spec.mount ? getMounts() : null])
   const mounted = mount && spec.mount ? mountCharacter(mount, spec.mount, spec) : null
-  if (spec.mount && !mounted) formNotices.push(`mount ${spec.mount} is not in this build; showing the character on foot`)
+  if (mount && spec.mount && !mounted) formNotices.push(mountNotice(mount, spec.mount))
   const ids = [...new Set(Object.values(look.items))] as number[]
   const resolvedList = await Promise.all(ids.map(async (id) => [id, await getResolvedItem(id, spec.race, spec.sex, spec.models)] as const))
   const resolvedById = new Map(resolvedList)

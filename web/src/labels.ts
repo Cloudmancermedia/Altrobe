@@ -1,4 +1,4 @@
-import type { CharacterRace, CharactersResponse, FormChoice, FormLook, ModelSet } from './api/types'
+import type { CharacterRace, CharactersResponse, FormChoice, FormLook, ModelSet, MountChoice } from './api/types'
 import { FORMS, type Form } from './look/look'
 import type { SlotName } from './viewer/dress'
 
@@ -23,6 +23,19 @@ export function formGroups(races: CharacterRace[], forms: FormLook[]): { form: F
   return FORMS
     .map((form) => ({ form, label: `Druid ${FORM_LABELS[form]}`, races: races.filter((r) => forms.some((f) => f.form === form && f.race === r.race)) }))
     .filter((g) => g.races.length > 0)
+}
+
+/** A mount's name in the picker; a locked one (its model unreleased and unreadable) says so. */
+export function mountLabel(mount: MountChoice): string {
+  return mount.locked ? `${mount.name} (not viewable yet)` : mount.name
+}
+
+/** The mount picker's groups: the mounts new in Forever first, to show them off, then the classic ones. */
+export function mountGroups(mounts: MountChoice[]): { label: string; mounts: MountChoice[] }[] {
+  return [
+    { label: 'New in Forever', mounts: mounts.filter((m) => m.newInForever) },
+    { label: 'Classic', mounts: mounts.filter((m) => !m.newInForever) },
+  ].filter((g) => g.mounts.length > 0)
 }
 
 export function formChoiceLabel(choice: FormChoice, defaultChoiceId: number) {

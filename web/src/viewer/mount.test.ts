@@ -1,13 +1,14 @@
 // mountCharacter() over hand-written mounts (made-up IDs, not game data).
 import { describe, expect, test } from 'vitest'
 import type { MountsResponse } from '../api/types'
-import { mountCharacter, rideAnimations } from './mount'
+import { mountCharacter, mountNotice, rideAnimations } from './mount'
 
 const mounts: MountsResponse = {
   build: '1.60.1.71139',
   mounts: [
     { mountId: 6, name: 'Brown Horse', modelFileDataId: 7800, textures: [9800, 0, 0], scale: 1 },
     { mountId: 71, name: 'Gray Kodo', modelFileDataId: 7900, textures: [9900, 9901, 0], scale: 0.6 },
+    { mountId: 3120, name: 'Black Devilsaur Mount', modelFileDataId: 8000, textures: [0, 0, 0], scale: 1, newInForever: true, locked: true },
   ],
   animations: { 7800: [{ id: 0, name: 'Stand' }, { id: 5, name: 'Run' }] },
 }
@@ -28,8 +29,11 @@ describe('mountCharacter', () => {
     expect(m.baseLook.animations).toEqual([])
   })
 
-  test('a mount the build does not have is none', () => {
+  test('a mount the build does not have is none, and a locked one says why', () => {
     expect(mountCharacter(mounts, 999, { race: 2, sex: 0, models: 'hd' })).toBeNull()
+    expect(mountNotice(mounts, 999)).toBe('mount 999 is not in this build; showing the character on foot')
+    expect(mountCharacter(mounts, 3120, { race: 2, sex: 0, models: 'hd' })).toBeNull()
+    expect(mountNotice(mounts, 3120)).toBe('the Black Devilsaur Mount model is locked in this build (unreleased); showing the character on foot')
   })
 })
 

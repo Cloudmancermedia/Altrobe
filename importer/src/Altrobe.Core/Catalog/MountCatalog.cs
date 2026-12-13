@@ -1,3 +1,4 @@
+using System.Text.Json.Serialization;
 using Altrobe.Core.Resolve;
 using Altrobe.Core.Tables;
 using T = Altrobe.Core.Tables.GameTableNames;
@@ -6,16 +7,32 @@ namespace Altrobe.Core.Catalog;
 
 // A mount any character can ride: its creature model, the textures for its skin slots (M2 texture types
 // 11 to 13, in order; 0 where the display leaves a slot empty), and the scale the game draws it at.
-public sealed record MountChoice(int MountId, string Name, int ModelFileDataId, IReadOnlyList<int> Textures, double Scale);
+// NewInForever: Classic Era doesn't have the spell it comes from. Locked: its model file can't be read
+// from this build: Blizzard ships unreleased models encrypted until a patch adds the key (the Devilsaur,
+// Druid Moose and Warden Saber models on 1.60.1.71139). Both written only when true.
+public sealed record MountChoice(int MountId, string Name, int ModelFileDataId, IReadOnlyList<int> Textures, double Scale)
+{
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] public bool NewInForever { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] public bool Locked { get; init; }
+}
 
 // Every mount, and the animations of each mount model, by FileDataID.
 public sealed record MountSet(IReadOnlyList<MountChoice> Mounts, IReadOnlyDictionary<int, IReadOnlyList<AnimationInfo>> Animations);
 
 // Mounts from the game's Mount table, each drawn by its first MountXDisplay. Race, faction and class
-// don't limit them: any character can ride any mount.
-public sealed class MountCatalog(ITables t)
+// don't limit them: any character can ride any mount. classicSpells: the mount spells Classic Era has,
+// by default the shipped list: Forever's Mount.SourceSpellIDs that Classic Era 1.15.9.70576's SpellName
+// has (read from the local install on 2026-12-13). Recheck it when Classic Era patches. Classic Era's
+// own Mount table is empty, and its spell IDs run past Forever's new ones, so no highest ID splits them.
+public sealed class MountCatalog(ITables t, IReadOnlySet<int>? classicSpells = null)
 {
+    readonly IReadOnlySet<int> _classicSpells = classicSpells ?? SetCatalog.Resource<HashSet<int>>("Catalog/classic-era-mount-spells.json");
     const string SummonPrefix = "Summon ", Placeholder = "[PH]";
+
+    // Marks the mounts whose model has no entry in `animations`, the models that couldn't be read
+    // (BuildSession.ClassicAnimationsAsync lists every model it reads, with no animations or many).
+    public static IReadOnlyList<MountChoice> MarkLocked(IReadOnlyList<MountChoice> mounts, IReadOnlyDictionary<int, IReadOnlyList<AnimationInfo>> animations) =>
+        [.. mounts.Select(m => animations.ContainsKey(m.ModelFileDataId) ? m : m with { Locked = true })];
 
     public IReadOnlyList<MountChoice> All()
     {
@@ -37,7 +54,10 @@ public sealed class MountCatalog(ITables t)
             if (name.StartsWith(SummonPrefix, StringComparison.Ordinal)) name = name[SummonPrefix.Length..];
             var textures = display.Ints("TextureVariationFileDataID").Concat(new int[3]).Take(3).ToList();
             var scale = (double)display.Float("CreatureModelScale") * model.Float("ModelScale");
-            drawn.Add((display.Int("ID"), new MountChoice(mount.Int("ID"), name, model.Int("FileDataID"), textures, scale)));
+            drawn.Add((display.Int("ID"), new MountChoice(mount.Int("ID"), name, model.Int("FileDataID"), textures, scale)
+            {
+                NewInForever = !_classicSpells.Contains(mount.Int("SourceSpellID")),
+            }));
         }
 
         // Some mounts are one display under two IDs (Forever's two White Stallions): offer it once.

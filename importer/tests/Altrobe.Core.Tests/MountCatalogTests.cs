@@ -10,14 +10,15 @@ public class MountCatalogTests
     sealed class Fixture
     {
         readonly InMemoryTables _t = new();
+        public ITables Tables => _t;
         int _row = 100;
 
         // A mount drawn by one creature display. mountHeight 0 is a model with no seat.
         public Fixture Mount(int mountId, string name, int displayId, int model = 500, int[]? textures = null,
-            float displayScale = 1, float modelScale = 1, float mountHeight = 1.9f)
+            float displayScale = 1, float modelScale = 1, float mountHeight = 1.9f, int spell = 0)
         {
             var row = ++_row;
-            _t.Add(GameTableNames.Mount, R(("ID", mountId), ("Name_lang", name)))
+            _t.Add(GameTableNames.Mount, R(("ID", mountId), ("Name_lang", name), ("SourceSpellID", spell)))
                 .Add(GameTableNames.MountXDisplay, R(("ID", row), ("MountID", mountId), ("CreatureDisplayInfoID", displayId)))
                 .Add(GameTableNames.CreatureDisplayInfo, R(("ID", displayId), ("ModelID", row), ("CreatureModelScale", displayScale),
                     ("TextureVariationFileDataID", textures ?? [600, 0, 0, 0])))
@@ -32,7 +33,8 @@ public class MountCatalogTests
             return this;
         }
 
-        public MountCatalog Catalog() => new(_t);
+        // classicSpells: the mount spells Classic Era has; none by default.
+        public MountCatalog Catalog(params int[] classicSpells) => new(_t, classicSpells.ToHashSet());
     }
 
     [Fact]
@@ -47,6 +49,31 @@ public class MountCatalogTests
         Assert.Equal((70, 510), (kodo.MountId, kodo.ModelFileDataId));
         Assert.Equal([610, 611, 0], kodo.Textures);
         Assert.Equal(0.6, kodo.Scale, 3);
+    }
+
+    [Fact]
+    public void AMountWhoseSpellClassicEraLacksIsNewInForever()
+    {
+        var mounts = new Fixture()
+            .Mount(6, "Brown Horse", 2000, spell: 458)
+            .Mount(3120, "Black Devilsaur Mount", 2001, spell: 1309346)
+            .Catalog(458).All();
+        Assert.Equal([("Black Devilsaur Mount", true), ("Brown Horse", false)], mounts.Select(m => (m.Name, m.NewInForever)));
+    }
+
+    [Fact]
+    public void TheShippedClassicEraListMarksOnlyNewMounts()
+    {
+        var mounts = new MountCatalog(new Fixture().Mount(6, "Brown Horse", 2000, spell: 458).Mount(2952, "Swift Empyrean Galestrider", 2001, spell: 1286011).Tables).All();
+        Assert.Equal([("Brown Horse", false), ("Swift Empyrean Galestrider", true)], mounts.Select(m => (m.Name, m.NewInForever)));
+    }
+
+    [Fact]
+    public void AMountWhoseModelCouldNotBeReadIsLockedNotDropped()
+    {
+        var mounts = new Fixture().Mount(6, "Brown Horse", 2000, model: 500).Mount(3120, "Black Devilsaur Mount", 2001, model: 7865686).Catalog().All();
+        var marked = MountCatalog.MarkLocked(mounts, new Dictionary<int, IReadOnlyList<Altrobe.Core.Resolve.AnimationInfo>> { [500] = [] });
+        Assert.Equal([("Black Devilsaur Mount", true), ("Brown Horse", false)], marked.Select(m => (m.Name, m.Locked)));
     }
 
     [Fact]

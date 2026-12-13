@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'vitest'
-import type { CharacterRace, FormLook } from './api/types'
-import { animationGroup, animationLabel, characterLabel, formChoiceLabel, formGroups, racesByFaction } from './labels'
+import type { CharacterRace, FormLook, MountChoice } from './api/types'
+import { animationGroup, animationLabel, characterLabel, formChoiceLabel, formGroups, mountGroups, mountLabel, racesByFaction } from './labels'
 
 const race = (id: number, name: string, faction?: CharacterRace['faction']): CharacterRace =>
   ({ race: id, name, classes: [], sexes: [], faction })
@@ -84,3 +84,23 @@ const BAKED = ['Stand', 'Walk', 'Run', 'Walkbackwards', 'ShuffleLeft', 'ShuffleR
   'Attack2HLoosePierce', 'AttackUnarmedOff', 'ReadyUnarmed', 'Ready1H', 'Ready2H', 'Ready2HL', 'ParryUnarmed', 'Parry1H', 'Parry2H', 'Parry2HL',
   'ShieldBlock', 'Dodge', 'Special1H', 'Special2H', 'SpecialUnarmed', 'ShieldBash', 'Kick', 'Whirlwind', 'BattleRoar', 'ReadyBow', 'AttackBow',
   'ReadyRifle', 'AttackRifle', 'ReadyThrown', 'AttackThrown', 'Mount', 'MountSpecial', 'EmoteWave', 'EmoteCheer', 'EmoteDance', 'EmoteLaugh']
+
+describe('mount groups', () => {
+  const mount = (mountId: number, name: string, newInForever?: boolean): MountChoice =>
+    ({ mountId, name, modelFileDataId: 1, textures: [], scale: 1, ...(newInForever ? { newInForever } : {}) })
+
+  test('mounts new in Forever come first, then the classic ones, each in the order given', () => {
+    const groups = mountGroups([mount(6, 'Brown Horse'), mount(3120, 'Black Devilsaur Mount', true), mount(14, 'Gray Wolf'), mount(2952, 'Swift Empyrean Galestrider', true)])
+    expect(groups.map((g) => [g.label, g.mounts.map((m) => m.mountId)])).toEqual([['New in Forever', [3120, 2952]], ['Classic', [6, 14]]])
+  })
+
+  test('a group with no mounts is left out', () => {
+    expect(mountGroups([mount(6, 'Brown Horse')]).map((g) => g.label)).toEqual(['Classic'])
+  })
+})
+
+test('a locked mount says it cannot be shown yet', () => {
+  const m = { mountId: 3120, name: 'Black Devilsaur Mount', modelFileDataId: 1, textures: [], scale: 1 }
+  expect(mountLabel(m)).toBe('Black Devilsaur Mount')
+  expect(mountLabel({ ...m, locked: true })).toBe('Black Devilsaur Mount (not viewable yet)')
+})

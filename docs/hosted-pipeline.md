@@ -221,6 +221,19 @@ shared helm and shoulder models. Check each one before adding it: shared models 
 Leaving Season of Discovery out dropped the set count from 520 to 220 on 1.60.1.70338, more than the
 count check allows. The first publish after that change goes out by hand, without `--previous`.
 
+## New-in-Forever mounts
+
+A mount is new in Forever when Classic Era doesn't have the spell it comes from (`Mount.SourceSpellID`).
+`importer/src/Altrobe.Core/Catalog/classic-era-mount-spells.json` lists the 99 mount spells Era has: the
+spells of Forever 1.60.1.71139's mounts that Era 1.15.9.70576's `SpellName` table has, read from a local
+install. Era's own `Mount` table is empty, and its spell IDs run past Forever's new ones, so no highest
+ID splits them the way `ClassicEraMaxItemId` splits items. A mount Forever adds later has a new spell,
+so it shows as new without a change to the list; recheck the list when Era patches.
+
+A mount whose model the build can't read is `locked` in `mounts.json`: Blizzard ships unreleased models
+encrypted until a patch adds the key. On 1.60.1.71139 that is the Devilsaur, Druid Moose and Warden Saber
+models, 13 mounts. The picker lists them as not viewable yet, and the bake counts their models as missing.
+
 ## New-in-Forever items
 
 An item is new in Forever when its ID is above Classic Era's highest (`ItemCatalog.ClassicEraMaxItemId`,

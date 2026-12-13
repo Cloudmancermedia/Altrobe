@@ -106,7 +106,8 @@ public sealed class BuildSession
     public async Task<MountSet> MountsAsync()
     {
         var mounts = Mounts.All();
-        return new MountSet(mounts, await ClassicAnimationsAsync(mounts.Select(m => m.ModelFileDataId)));
+        var animations = await ClassicAnimationsAsync(mounts.Select(m => m.ModelFileDataId));
+        return new MountSet(MountCatalog.MarkLocked(mounts, animations), animations);
     }
 
     // Each creature model's Classic animations; a model not on disk has none listed.

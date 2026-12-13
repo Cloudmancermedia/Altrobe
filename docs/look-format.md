@@ -33,7 +33,7 @@ A look is a small JSON object that names a character and what it wears, by game 
 | `compare` | Up to five more characters shown side by side, in screen order. Each wears the main outfit unless it has its own `items`; see below. |
 | `form` | Optional druid form shown instead of the race's body: `"cat"`, `"bear"`, `"travel"` or `"moonkin"`. A form has no customizations, so `custom` is left out of the link; it shows no gear, but `items` stays for side-by-side characters wearing the main outfit. A race without that form shows its body, with a notice. |
 | `formChoice` | With `form`, the form's color: a form choice ID from `/forms` (`forms.json` in a bundle). Absent, or one the race doesn't have, means the default color. |
-| `mount` | Optional Mount ID (the game's `Mount` table) the character rides, from `/mounts` (`mounts.json` in a bundle). Any race rides any mount. The mount plays `anim` while the rider holds its Mount pose; `MountSpecial` plays on both. A druid form doesn't ride, so a look with `form` drops it, with a notice. A mount the build doesn't have shows the character on foot, with a notice. |
+| `mount` | Optional Mount ID (the game's `Mount` table) the character rides, from `/mounts` (`mounts.json` in a bundle). Any race rides any mount. The mount plays `anim` while the rider holds its Mount pose; `MountSpecial` plays on both. A druid form doesn't ride, so a look with `form` drops it, with a notice. A mount the build doesn't have, or whose model is locked (unreleased and encrypted), shows the character on foot, with a notice. |
 
 ### Side-by-side characters
 

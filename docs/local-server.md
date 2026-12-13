@@ -58,7 +58,7 @@ matching HTTP status. Until an install is selected, every data endpoint answers 
 | `GET /sets/pieces` | every set piece's item ID, so equipping a set can take off the one worn before |
 | `GET /titles`, `GET /names` | the game's titles and random-name lists |
 | `GET /forms` | druid forms per race, their colors, and every animation of each form model |
-| `GET /mounts` | the mounts, sorted by name, with their models, skins and display scale, and each mount model's animations. Empty for a build without the `Mount` tables |
+| `GET /mounts` | the mounts, sorted by name, with their models, skins and display scale, `newInForever` on those Classic Era doesn't have, `locked` on those whose model the build can't read yet (unreleased models ship encrypted), and each mount model's animations. Empty for a build without the `Mount` tables |
 | `GET /items/{itemId}/resolved?race=&sex=&models=` | what one item draws on one race and sex. `404` when the item has no visual |
 | `GET`, `PUT /assistant/settings` | the prompt box's provider, model and key, saved to `settings.json` in the config folder, readable only by its owner. The key itself is never returned |
 | `POST /assistant/test` | one short request with the saved settings |
