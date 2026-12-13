@@ -367,6 +367,10 @@ export interface ParticleEmitterMeta {
   tailCell?: ParticleCurve | null
   /** Seconds of travel a tail spans. */
   tailLength?: number
+  /** Twinkle: steps a second, share of the time shown (0-1), and size multiplier bounds. */
+  twinkleSpeed?: number
+  twinklePercent?: number
+  twinkleScale?: number[]
   drag: number
   /** Radians, and radians a second. */
   baseSpin?: number

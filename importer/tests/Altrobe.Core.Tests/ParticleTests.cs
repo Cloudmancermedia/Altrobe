@@ -88,6 +88,8 @@ public class ParticleTests
         m.FBlock(p + 0x114, [0, 32767], (i, a) => m.I16(a, i == 0 ? 32767 : 0), 2);
         m.FBlock(p + 0x124, [0], (_, a) => { m.F32(a, 0.3f); m.F32(a + 4, 0.3f); }, 8);
         m.F32(p + 0x134, 0.1f); m.F32(p + 0x138, 0.2f);
+        m.F32(p + 0x160, 4f); m.F32(p + 0x164, 0.75f);
+        m.F32(p + 0x168, 0.5f); m.F32(p + 0x16C, 1.5f);
         m.F32(p + 0x174, 0.5f);
         editRecord?.Invoke(m, p);
 
@@ -150,6 +152,9 @@ public class ParticleTests
         Assert.Equal(0.25f, e["lifespanVariation"]!.GetValue<float>());
         Assert.Equal(0.5f, e["drag"]!.GetValue<float>());
         Assert.Equal([0.1f, 0.2f], Floats(e["scaleVariation"]));
+        Assert.Equal(4f, e["twinkleSpeed"]!.GetValue<float>());
+        Assert.Equal(0.75f, e["twinklePercent"]!.GetValue<float>());
+        Assert.Equal([0.5f, 1.5f], Floats(e["twinkleScale"]));
     }
 
     [Fact]

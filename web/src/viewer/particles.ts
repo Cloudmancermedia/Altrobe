@@ -16,7 +16,7 @@
 // Each particle draws a head quad (flag 0x20000), a tail quad (0x40000) or both, as in
 // WebWowViewerCpp's particleEmitter.cpp: the head turns by its spin, the tail runs back from the
 // particle along its velocity for tailLength seconds (no longer than its age with flag 0x400). Not
-// simulated: twinkle, squirt bursts, wind, model particles, and the emitter-facing (0x1000) and
+// simulated: squirt bursts, wind, model particles, and the emitter-facing (0x1000) and
 // velocity-facing (0x4) head orientations: every head faces the camera.
 
 import type { ParticleCurve, ParticleEmitterMeta, ParticleTrack } from '../api/types'
@@ -214,6 +214,23 @@ export function simulateTo(emitter: ParticleEmitterMeta, seed: number, t: number
   s.timeMs = start * 1000
   for (let left = Math.max(t, 0) - start; left > 1e-9; left -= STEP) advance(s, Math.min(STEP, left), place)
   return s
+}
+
+/** 128 random numbers shared by every emitter, like the game's twinkle table. */
+const TWINKLE = Array.from({ length: 128 }, rng(0x7f4a7c15))
+
+/**
+ * Twinkle, as CalculateParticlePreRenderData in WebWowViewerCpp's particleEmitter.cpp: each
+ * 1 / twinkleSpeed seconds a particle draws a table entry from its seed and age. Above twinklePercent
+ * it is hidden (0); otherwise its size is multiplied by min + (max - min) * entry.
+ */
+export function twinkle(e: ParticleEmitterMeta, p: Particle): number {
+  const percent = e.twinklePercent ?? 1
+  const [min, max] = e.twinkleScale ?? [1, 1]
+  const vary = max - min
+  const entry = TWINKLE[percent < 1 || vary !== 0 ? (Math.floor(p.age * (e.twinkleSpeed ?? 0)) + p.seed) & 0x7f : 0]
+  if (percent < entry) return 0
+  return vary * entry + min
 }
 
 /** Colour (0-1), alpha, half-size (x, y) in model units, and the head's and tail's atlas cells for one particle. */

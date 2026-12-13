@@ -7,7 +7,7 @@
 import * as THREE from 'three'
 import type { ParticleEmitterMeta } from '../api/types'
 import { m2Blend } from './m2-material'
-import { MAX_PARTICLES, WORLD_SPACE, advance, appearance, quadKinds, simulateTo, spinAngle, tailVector, type EmitterState, type Place } from './particles'
+import { MAX_PARTICLES, WORLD_SPACE, advance, appearance, quadKinds, simulateTo, spinAngle, tailVector, twinkle, type EmitterState, type Place } from './particles'
 
 const vertexShader = /* glsl */ `
 attribute vec2 corner;
@@ -148,6 +148,8 @@ export function createParticleMesh(emitter: ParticleEmitterMeta, texture: THREE.
     }
     let n = 0
     for (const p of state.particles) {
+      const weight = twinkle(emitter, p)
+      if (weight <= 0) continue
       const a = appearance(emitter, p)
       // Curve colours are sRGB like the game's; the shader works in linear space.
       linear.setRGB(a.color[0], a.color[1], a.color[2], THREE.SRGBColorSpace)
@@ -159,7 +161,7 @@ export function createParticleMesh(emitter: ParticleEmitterMeta, texture: THREE.
         center.setXYZ(n, v.x, v.y, v.z)
         tail.setXYZ(n, tv.x, tv.y, tv.z)
         color.setXYZW(n, linear.r, linear.g, linear.b, a.alpha)
-        size.setXY(n, a.size[0], a.size[1])
+        size.setXY(n, a.size[0] * weight, a.size[1] * weight)
         angle.setX(n, k === 'head' ? spinAngle(emitter, p) : 0)
         cell.setX(n, k === 'head' ? a.cell : a.tailCell)
         kind.setX(n, k === 'head' ? 0 : 1)

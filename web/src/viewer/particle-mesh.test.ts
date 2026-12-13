@@ -50,6 +50,13 @@ describe('particle mesh', () => {
     m.dispose()
   })
 
+  test('a twinkling particle out of its share of the time is not drawn', () => {
+    const m = createParticleMesh({ ...emitter(), twinklePercent: 0, twinkleScale: [1, 1], twinkleSpeed: 1 }, null, 7)
+    m.setTime(2)
+    expect(m.object.geometry.instanceCount).toBe(0)
+    m.dispose()
+  })
+
   test('a head and tail emitter draws two quads per particle: the head, then its tail back along the velocity', () => {
     const m = createParticleMesh({ ...emitter(), flags: 0x60000, tailLength: 0.5 }, null, 7)
     m.setTime(2)

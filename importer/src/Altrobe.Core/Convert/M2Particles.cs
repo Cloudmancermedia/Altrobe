@@ -87,6 +87,8 @@ static class M2Particles
                 ["tailLength"] = M2Bin.F32(d, p + 0x15C),
                 ["twinkleSpeed"] = M2Bin.F32(d, p + 0x160),
                 ["twinklePercent"] = M2Bin.F32(d, p + 0x164),
+                // CRange: the size multiplier's min and max while twinkling.
+                ["twinkleScale"] = new JsonArray(M2Bin.F32(d, p + 0x168), M2Bin.F32(d, p + 0x16C)),
                 ["drag"] = M2Bin.F32(d, p + 0x174),
                 ["baseSpin"] = M2Bin.F32(d, p + 0x178),
                 ["baseSpinVariation"] = M2Bin.F32(d, p + 0x17C),

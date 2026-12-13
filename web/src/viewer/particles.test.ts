@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'vitest'
 import type { ParticleEmitterMeta } from '../api/types'
-import { MAX_PARTICLES, advance, appearance, createState, quadKinds, rng, sampleCurve, sampleTrack, simulateTo, spawn, spinAngle, tailVector, type Particle } from './particles'
+import { MAX_PARTICLES, advance, appearance, createState, quadKinds, rng, twinkle, sampleCurve, sampleTrack, simulateTo, spawn, spinAngle, tailVector, type Particle } from './particles'
 
 const constant = (...v: number[]) => ({ durationMs: 1000, interpolation: 1, keys: [[0, ...v]] })
 
@@ -160,6 +160,25 @@ describe('quads (spell casts spec, Step 4)', () => {
     expect([p.spin0, p.spin]).toEqual([1, 3])
     const varied = spawn(glow({ baseSpin: 1, baseSpinVariation: 0.5, spin: 0, spinVariation: 0 }), 0, rng(1)).spin0
     expect(Math.abs(varied - 1)).toBeLessThanOrEqual(0.5)
+  })
+
+  test('without twinkle every particle shows at full size', () => {
+    expect(twinkle(glow(), particle())).toBe(1)
+    expect(twinkle(glow({ twinklePercent: 1, twinkleScale: [1, 1], twinkleSpeed: 0 }), particle())).toBe(1)
+  })
+
+  test('twinkle shows a particle about twinklePercent of the time, at a size between the twinkle scale bounds', () => {
+    const e = glow({ twinklePercent: 0.4, twinkleScale: [0.5, 2], twinkleSpeed: 10 })
+    const weights = Array.from({ length: 400 }, (_, i) => twinkle(e, particle({ age: i / 40, seed: i * 7 })))
+    const shown = weights.filter((w) => w > 0)
+    expect(shown.length / weights.length).toBeGreaterThan(0.25)
+    expect(shown.length / weights.length).toBeLessThan(0.55)
+    for (const w of shown) { expect(w).toBeGreaterThanOrEqual(0.5); expect(w).toBeLessThanOrEqual(2) }
+  })
+
+  test('a twinkling particle holds its state for 1 / twinkleSpeed seconds', () => {
+    const e = glow({ twinklePercent: 0.5, twinkleScale: [0.5, 2], twinkleSpeed: 4 })
+    expect(twinkle(e, particle({ age: 0.26, seed: 5 }))).toBe(twinkle(e, particle({ age: 0.49, seed: 5 })))
   })
 
   test('one size factor scales both axes; with 0x80000 each axis has its own', () => {
