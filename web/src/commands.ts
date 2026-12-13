@@ -226,7 +226,8 @@ export const transitions = {
     if (mountId === null) return { look: next }
     if (!isId(mountId)) return { error: `not a Mount ID: ${mountId}` }
     if (look.form) return { error: 'a druid form cannot ride' }
-    return { look: { ...next, mount: mountId } }
+    // Getting on sheathes the weapons, as in the game; switching mounts keeps weapons drawn again by hand.
+    return { look: { ...next, mount: mountId, ...(look.mount ? {} : { sheathed: true }) } }
   },
 
   /** `options` are the main character's, from its base look; without them only the IDs' shape is checked. */

@@ -25,9 +25,14 @@ export function formGroups(races: CharacterRace[], forms: FormLook[]): { form: F
     .filter((g) => g.races.length > 0)
 }
 
-/** A mount's name in the picker; a locked one (its model unreleased and unreadable) says so. */
-export function mountLabel(mount: MountChoice): string {
-  return mount.locked ? `${mount.name} (not viewable yet)` : mount.name
+/**
+ * A mount's name in the picker. The game has mounts that share a name (two Green Mechanostriders),
+ * so those add their mount ID; a locked one (its model unreleased and unreadable) says so.
+ */
+export function mountLabel(mount: MountChoice, all: MountChoice[] = []): string {
+  const shared = all.some((m) => m.mountId !== mount.mountId && m.name === mount.name)
+  const name = shared ? `${mount.name} (mount ${mount.mountId})` : mount.name
+  return mount.locked ? `${name} (not viewable yet)` : name
 }
 
 /** The mount picker's groups: the mounts new in Forever first, to show them off, then the classic ones. */

@@ -133,7 +133,7 @@ function MountPicker({ mount }: { mount?: number }) {
         <option value="">On foot</option>
         {mountGroups(mounts.mounts).map((g) => (
           <optgroup key={g.label} label={g.label}>
-            {g.mounts.map((m) => <option key={m.mountId} value={m.mountId} disabled={m.locked}>{mountLabel(m)}</option>)}
+            {g.mounts.map((m) => <option key={m.mountId} value={m.mountId} disabled={m.locked}>{mountLabel(m, mounts.mounts)}</option>)}
           </optgroup>
         ))}
       </select>

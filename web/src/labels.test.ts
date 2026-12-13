@@ -104,3 +104,9 @@ test('a locked mount says it cannot be shown yet', () => {
   expect(mountLabel(m)).toBe('Black Devilsaur Mount')
   expect(mountLabel({ ...m, locked: true })).toBe('Black Devilsaur Mount (not viewable yet)')
 })
+
+test('mounts that share a name are told apart by their mount ID', () => {
+  const m = (mountId: number, name: string) => ({ mountId, name, modelFileDataId: 1, textures: [], scale: 1 })
+  const all = [m(43, 'Green Mechanostrider'), m(57, 'Green Mechanostrider'), m(6, 'Brown Horse')]
+  expect(all.map((x) => mountLabel(x, all))).toEqual(['Green Mechanostrider (mount 43)', 'Green Mechanostrider (mount 57)', 'Brown Horse'])
+})

@@ -293,6 +293,14 @@ describe('transitions', () => {
     expect(transitions.setMount(cat, 6).error).toBe('a druid form cannot ride')
   })
 
+  test('getting on a mount sheathes the weapons, as the game does; drawing them again sticks while riding', () => {
+    const horse = transitions.setMount(bare, 6).look!
+    expect(horse.sheathed).toBe(true)
+    const drawn = transitions.setSheathed(horse, false).look!
+    expect('sheathed' in transitions.setMount(drawn, 71).look!).toBe(false)
+    expect(transitions.setMount(horse, null).look!.sheathed).toBe(true)
+  })
+
   test('a side-by-side character rides its own mount, not the main one\'s', () => {
     const two = transitions.setMount(transitions.compare(bare, [{ race: 2, sex: 0 }], characters).look!, 6).look!
     expect(characterLook(two, 1).mount).toBeUndefined()
