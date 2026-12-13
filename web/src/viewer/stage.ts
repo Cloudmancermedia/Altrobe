@@ -28,6 +28,8 @@ export class StageView {
   readonly element: HTMLElement
   character: Character | null = null
   autoRotate = false
+  /** Holds this character where it is (a spell cast's Pause); the camera still moves. */
+  paused = false
   /** The nameplate element to keep over the character's head, if it has one. */
   nameplate: HTMLElement | null = null
   /** Where the nameplate's bottom goes, from the skull in the character's first animated frame, frozen so it never bobs. */
@@ -161,7 +163,7 @@ export class Stage {
       const r = v.element.getBoundingClientRect()
       const left = r.left - box.left, bottom = box.bottom - r.bottom
       if (r.width <= 0 || r.height <= 0 || r.right < box.left || r.left > box.right || r.bottom < box.top || r.top > box.bottom) continue
-      if (!this.paused) v.character?.update(dt)
+      if (!this.paused && !v.paused) v.character?.update(dt)
       v.camera.aspect = r.width / r.height
       v.camera.updateProjectionMatrix()
       v.controls.autoRotate = v.autoRotate

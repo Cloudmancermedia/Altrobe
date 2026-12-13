@@ -67,6 +67,7 @@ button.link { background: none; border: none; padding: 0 2px; color: var(--muted
 .stage-cell:hover .unit-tooltip.on-hover, .stage-cell:focus .unit-tooltip.on-hover, .unit-tooltip.pinned { opacity: 1; }
 .tooltip-name { color: var(--name-friendly); }
 .tooltip-name.pvp { color: var(--name-pvp); }
+.cast-controls { position: absolute; left: 10px; bottom: 10px; display: flex; gap: 6px; }
 .cell-status { position: absolute; inset: 0; display: grid; place-items: center; color: var(--muted); pointer-events: none; }
 .cell-status.error { color: var(--error); }
 

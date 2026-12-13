@@ -158,6 +158,23 @@ function StageCell({ stage, cell, count, look, itemSpeed, onNotices, onResolved,
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [view, loadKey])
 
+  // Pause and Replay for a cast (Phase 3 — Spell Casts Spec, Step 2). A new build plays from the start.
+  const [pausedKey, setPausedKey] = useState<string | null>(null)
+  const paused = pausedKey === loadKey
+  useEffect(() => { if (view) view.paused = paused }, [view, paused])
+  // The buttons sit inside the cell, whose orbit controls listen for presses natively; stop them there
+  // so a click doesn't turn the camera or pick the character.
+  const castControls = useRef<HTMLDivElement>(null)
+  const casting = !!cell.spell && state === 'ready'
+  useEffect(() => {
+    const el = castControls.current
+    if (!el) return
+    const stop = (e: Event) => e.stopPropagation()
+    const events = ['pointerdown', 'pointerup', 'keydown', 'wheel'] as const
+    for (const name of events) el.addEventListener(name, stop)
+    return () => { for (const name of events) el.removeEventListener(name, stop) }
+  }, [casting])
+
   // Stopping auto-rotate reframes the view, as a fresh page load does.
   const turning = !!cell.autoRotate
   const wasTurning = useRef(turning)
@@ -209,6 +226,12 @@ function StageCell({ stage, cell, count, look, itemSpeed, onNotices, onResolved,
           {cell.identity.tooltip.map((line, i) => (
             <div key={i} className={i === 0 ? `tooltip-name${cell.identity!.pvp ? ' pvp' : ''}` : undefined}>{line}</div>
           ))}
+        </div>
+      )}
+      {casting && (
+        <div ref={castControls} className="cast-controls">
+          <button type="button" onClick={() => setPausedKey(paused ? null : loadKey)}>{paused ? 'Play' : 'Pause'}</button>
+          <button type="button" onClick={() => { view?.character?.setTime(0); setPausedKey(null) }}>Replay</button>
         </div>
       )}
       {state === 'loading' && <span className="cell-status">Loading…</span>}

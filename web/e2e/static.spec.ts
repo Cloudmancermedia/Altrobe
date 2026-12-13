@@ -230,6 +230,14 @@ test('casting a spell plays precast then cast, swapping its effect models, and t
   }))
   expect(trails[0]).toBeGreaterThan(0)
   expect(trails[1]).toBeGreaterThan(0)
+  // Pause holds the cast where it is; Replay starts it again from the precast (Step 2).
+  await page.getByRole('button', { name: 'Pause' }).click()
+  const held = await call(page, (h) => [h.shown(0, 'spell0_0_166807'), h.shown(0, 'spell1_0_166807'), h.shown(0, 'spell_missile_165891')])
+  await page.waitForTimeout(2000)
+  expect(await call(page, (h) => [h.shown(0, 'spell0_0_166807'), h.shown(0, 'spell1_0_166807'), h.shown(0, 'spell_missile_165891')])).toEqual(held)
+  await page.getByRole('button', { name: 'Replay' }).click()
+  await expect(page.getByRole('button', { name: 'Pause' })).toBeVisible()
+  expect(await call(page, (h) => [h.shown(0, 'spell0_0_166807'), h.shown(0, 'spell1_0_166807')])).toEqual([true, false])
   await expect(page.locator('.notices')).not.toContainText('Shadow Bolt')
   // Choosing an animation stops casting.
   await page.getByLabel('Animation', { exact: true }).selectOption({ index: 1 })
