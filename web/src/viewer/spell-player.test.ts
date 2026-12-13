@@ -8,7 +8,7 @@ const clip = (name: string, seconds: number) =>
 
 // Fireball's shape: precast 51 loops for 1.5 s, cast 53 plays once (0.8 s), then Stand for 1.5 s.
 const timeline: Timeline = {
-  cycleMs: 3800, missing: [],
+  cycleMs: 3800, missing: [], flight: null, hit: null,
   segments: [
     { phase: 'precast', from: 0, to: 1500, animId: 51, loop: true, models: [] },
     { phase: 'cast', from: 1500, to: 2300, animId: 53, loop: false, models: [] },
@@ -69,5 +69,31 @@ describe('createSpellPlayer', () => {
     const { player, mixer, clips } = setup(long)
     player.setTime(2.45) // 0.95 s into a 0.8 s clip
     expect(mixer.existingAction(clips.get(53)!)!.time).toBeCloseTo(0.8)
+  })
+
+  test('a window (the missile, the hit) shows only between its times, says how far along it is, and restarts on entry', () => {
+    const mixer = new THREE.AnimationMixer(new THREE.Object3D())
+    const missile = new THREE.Object3D()
+    const progress: number[] = []
+    let entered = 0
+    const player = createSpellPlayer({
+      mixer, timeline, clips: new Map([[0, clip('stand', 2)]]), models: [[], [], []],
+      windows: [{ from: 1700, to: 2100, objects: [missile], onEnter: () => entered++, onProgress: (p) => progress.push(p) }],
+    })
+    player.setTime(1.0)
+    expect(missile.visible).toBe(false)
+    player.setTime(1.8)
+    expect(missile.visible).toBe(true)
+    expect(progress.at(-1)).toBeCloseTo(0.25)
+    expect(entered).toBe(1)
+    player.update(0.2)
+    expect(progress.at(-1)).toBeCloseTo(0.75)
+    expect(entered).toBe(1)
+    player.update(0.2)
+    expect(missile.visible).toBe(false)
+    // Round the cycle and back in: it starts over.
+    player.update(3.6)
+    expect(missile.visible).toBe(true)
+    expect(entered).toBe(2)
   })
 })

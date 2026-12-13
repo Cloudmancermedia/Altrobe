@@ -200,6 +200,19 @@ test('casting a spell plays precast then cast, swapping its effect models, and t
   expect(await call(page, (h) => [h.shown(0, 'spell0_0_166807'), h.shown(0, 'spell1_0_166807')])).toEqual([true, false])
   await call(page, (h) => h.setTime(1.8))
   expect(await call(page, (h) => [h.shown(0, 'spell0_0_166807'), h.shown(0, 'spell1_0_166807')])).toEqual([false, true])
+  // Step 3: the bolt (165891) leaves 200 ms into the cast and flies 10 yards ahead (+X) at 20 yards a
+  // second to the off-screen enemy, released at 1.9 s and landing at 2.4 s, where its hit (165890) shows.
+  const at = async (t: number) => {
+    await call(page, (h, s: number) => h.setTime(s), t)
+    return call(page, (h) => ({ bolt: h.shown(0, 'spell_missile_165891'), x: h.nodeWorld(0, 'spell_missile_165891')?.[0], hit: h.shown(0, 'spell_hit_0_165890') }))
+  }
+  const early = await at(2.0)
+  const late = await at(2.3)
+  expect([early.bolt, late.bolt, early.hit]).toEqual([true, true, false])
+  expect(late.x!).toBeGreaterThan(early.x! + 2)
+  expect(late.x!).toBeLessThan(10)
+  expect(await at(2.6)).toMatchObject({ bolt: false, hit: true })
+  expect((await at(1.0)).hit).toBe(false)
   await call(page, (h) => h.resume())
   await expect(page.locator('.notices')).not.toContainText('Shadow Bolt')
   // Choosing an animation stops casting.

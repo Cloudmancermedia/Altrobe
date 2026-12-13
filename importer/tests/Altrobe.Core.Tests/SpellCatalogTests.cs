@@ -162,8 +162,14 @@ public class SpellCatalogTests
     [Fact]
     public void CasterModelsAreThePrecastCastAndChannelOnes()
     {
-        // The impact kit's model (166583) lands on the target, which waits for Step 3.
+        // The impact kit's model (166583) lands on the target: EnemyModels.
         Assert.Equal([166110, 166120], Fireball().Build().CasterModels());
+    }
+
+    [Fact]
+    public void EnemyModelsAreTheMissileAndWhatLandsOnTheTarget()
+    {
+        Assert.Equal([166129, 166583], Fireball().Build().EnemyModels());
     }
 
     [Fact]

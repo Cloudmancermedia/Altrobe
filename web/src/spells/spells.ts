@@ -1,8 +1,8 @@
-import type { AnimationInfo, SpellInfo, SpellKit, SpellModel } from '../api/types'
+import type { AnimationInfo, SpellInfo, SpellKit, SpellMissile, SpellModel } from '../api/types'
 
 // Visual events (SpellVisualEvent.StartEvent): 1 precast, 3 cast, 11 channel (Phase 3 — Spell Casts Spec).
 const PRECAST = 1, CAST = 3, IMPACT = 6, AURA = 7, CHANNEL = 11
-const CASTER = 1
+const CASTER = 1, TARGET = 2
 const STAND = 0
 
 // When a body lacks a clip, AnimationData's fallback: the spec's chains for the cast clips.
@@ -14,6 +14,15 @@ export const REST_MS = 1500
 export const FADE_MS = 150
 /** How long an ability whose only effect lands on the caster (Shield Wall, a shapeshift) shows it. */
 export const SELF_MS = 1200
+/** How far off the enemy stands, in yards (model units): straight ahead, out of the default view (Step 3). */
+export const TARGET_YARDS = 10
+/**
+ * When the missile leaves, after the cast clip starts. The game releases it on the clip's cast event,
+ * measured at 200 ms on the human male (spec, Timing); the converter doesn't read those events yet.
+ */
+export const RELEASE_MS = 200
+/** How long a hit on the enemy shows, unless a channel holds it. */
+export const HIT_MS = 1500
 
 export interface TimelineOptions {
   /** The body's animations, by AnimationData ID. */
@@ -37,8 +46,15 @@ export interface Segment {
   models: SpellModel[]
 }
 
+/** The missile in flight, from release to landing, in ms from the start of the cycle. */
+export interface Flight { from: number; to: number; missile: SpellMissile }
+/** The effect models landing on the enemy, while they show. */
+export interface Hit { from: number; to: number; models: SpellModel[] }
+
 export interface Timeline {
   segments: Segment[]
+  flight: Flight | null
+  hit: Hit | null
   /** One cast and the rest after it; playback goes round and round. */
   cycleMs: number
   /** Clips the visual asks for that the body has no fallback for. */
@@ -98,7 +114,31 @@ export function spellTimeline(spell: SpellInfo, { animations, clipMs, ranged = '
     add('cast', SELF_MS, resolve(self.anim), true, self.models)
   }
   add('rest', REST_MS, STAND, true, [])
-  return { segments, cycleMs: at, missing }
+
+  // Step 3: the missile leaves early in the cast and flies to the enemy, and what lands on the enemy
+  // shows there; a channel's lasts the channel. A slow missile stretches the stand at the end.
+  const hitModels = spell.kits.filter((k) => (k.start === IMPACT || k.start === AURA) && k.target === TARGET).flatMap((k) => k.models)
+  const channelled = segments.find((s) => s.phase === 'channel')
+  const thrown = segments.find((s) => s.phase === 'cast' && (cast || shot))
+  let flight: Flight | null = null
+  let hit: Hit | null = null
+  if (channelled) {
+    if (hitModels.length) hit = { from: channelled.from, to: channelled.to, models: hitModels }
+  } else if (thrown) {
+    const release = thrown.from + Math.min(RELEASE_MS, thrown.to - thrown.from)
+    let land = release
+    const m = spell.missile
+    if (m) {
+      const from = release + Math.round(m.launchDelay * 1000)
+      const travel = m.speed > 0 ? (TARGET_YARDS / m.speed) * 1000 : 0
+      land = from + Math.round(Math.max(travel, m.minDuration * 1000))
+      flight = { from, to: land, missile: m }
+    }
+    if (hitModels.length) hit = { from: land, to: land + HIT_MS, models: hitModels }
+  }
+  const end = Math.max(at, flight?.to ?? 0, hit?.to ?? 0)
+  segments[segments.length - 1].to = end
+  return { segments, flight, hit, cycleMs: end, missing }
 }
 
 /** The clips a timeline plays, Stand left out since it comes with the body. */

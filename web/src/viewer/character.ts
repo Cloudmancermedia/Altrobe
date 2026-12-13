@@ -8,7 +8,7 @@
 import * as THREE from 'three'
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
 import type { BaseLook, ModelMeta, SpellInfo } from '../api/types'
-import { spellTimeline, timelineClips } from '../spells/spells'
+import { spellTimeline, TARGET_YARDS, timelineClips } from '../spells/spells'
 import { compositeLook } from './compositor'
 import { faceCamera, SPHERICAL_BILLBOARD } from './billboard'
 import type { Attachment, Dressed } from './dress'
@@ -16,7 +16,7 @@ import { m2Material } from './m2-material'
 import { measureSkull, skullGeoset, type Skull } from './nameplate'
 import { createParticleMesh, type ParticleMesh } from './particle-mesh'
 import { ITEM_NAME_SEPARATOR, itemRootName, prefixItemNames } from './prefix'
-import { createSpellPlayer, type SpellPlayer } from './spell-player'
+import { createSpellPlayer, type SpellPlayer, type SpellWindow } from './spell-player'
 import { playInTurn } from './swings'
 import { clipSeconds } from './timing'
 
@@ -319,6 +319,78 @@ export async function buildCharacter({ baseLook, dressed, assets, itemSpeed = 0.
     }))
   }
 
+  // Step 3: the enemy stands TARGET_YARDS straight ahead (+X), off the default view, facing the caster.
+  // The missile flies from the caster's attachment to the enemy's chest, at the caster's own chest
+  // height; what lands on the enemy hangs where the caster's same attachments are, turned to face back.
+  // They join the body after a form's framing box is measured, which would otherwise reach the enemy.
+  const windows: SpellWindow[] = []
+  const away = new THREE.Group()
+  away.name = 'spell_away'
+  if (timeline?.flight || timeline?.hit) {
+    root.updateMatrixWorld(true)
+    // An attachment the body lacks falls back to the chest (34), then the feet.
+    const pointOf = (attachment: number) => {
+      const node = attachment < 0 ? null : root.getObjectByName(`attachment_${attachment}`) ?? root.getObjectByName('attachment_34')
+      return node ? root.worldToLocal(node.getWorldPosition(new THREE.Vector3())) : new THREE.Vector3()
+    }
+    const enemy = new THREE.Group()
+    enemy.name = 'spell_enemy'
+    enemy.position.set(TARGET_YARDS, 0, 0)
+    enemy.rotation.y = Math.PI
+    away.add(enemy)
+    const flight = timeline.flight
+    if (flight) {
+      let model
+      try { model = await loadModel(assets, flight.missile.fileDataId) } catch { notices.push(`spell missile ${flight.missile.fileDataId} is missing`) }
+      if (model) {
+        const clocks = { mixers: [] as THREE.AnimationMixer[], emitters: [] as ParticleMesh[] }
+        await mount(model, `spell_missile_${flight.missile.fileDataId}`, {}, 9001, clocks)
+        const scene = model.gltf.scene
+        scene.visible = false
+        away.add(scene)
+        itemRoots.push(scene)
+        const from = new THREE.Vector3()
+        const to = new THREE.Vector3()
+        windows.push({
+          from: flight.from, to: flight.to, objects: [scene],
+          onEnter: () => {
+            // From the hand where it is at release; to the enemy's chest, mirrored from the caster's.
+            root.updateMatrixWorld(true)
+            from.copy(pointOf(flight.missile.from))
+            to.set(TARGET_YARDS, pointOf(flight.missile.to).y, 0)
+            for (const m of clocks.mixers) m.setTime(0)
+            for (const e of clocks.emitters) e.setTime(0)
+          },
+          onProgress: (p) => scene.position.lerpVectors(from, to, p),
+        })
+      }
+    }
+    const hit = timeline.hit
+    if (hit) {
+      const clocks = { mixers: [] as THREE.AnimationMixer[], emitters: [] as ParticleMesh[] }
+      const objects: THREE.Object3D[] = []
+      await Promise.all(hit.models.map(async (m, i) => {
+        let effect
+        try { effect = await loadModel(assets, m.fileDataId) } catch { notices.push(`spell model ${m.fileDataId} is missing`); return }
+        await mount(effect, `spell_hit_${i}_${m.fileDataId}`, {}, 9100 + i * 7, clocks)
+        const scene = effect.gltf.scene
+        scene.scale.setScalar(m.scale || 1)
+        scene.position.copy(pointOf(m.attachment)).add(new THREE.Vector3(m.offset[0] ?? 0, m.offset[2] ?? 0, -(m.offset[1] ?? 0)))
+        scene.visible = false
+        enemy.add(scene)
+        itemRoots.push(scene)
+        objects.push(scene)
+      }))
+      windows.push({
+        from: hit.from, to: hit.to, objects,
+        onEnter: () => {
+          for (const m of clocks.mixers) m.setTime(0)
+          for (const e of clocks.emitters) e.setTime(0)
+        },
+      })
+    }
+  }
+
   // The chosen animation on loop, or the spell's timeline: Stand (ID 0, first variation) comes with the
   // model. An auto-attack's file holds every swing, played in turn (playInTurn).
   let mixer: THREE.AnimationMixer | null = null
@@ -333,7 +405,7 @@ export async function buildCharacter({ baseLook, dressed, assets, itemSpeed = 0.
     mixer = new THREE.AnimationMixer(root)
     if (stand) spellClips.set(0, stand)
     player = createSpellPlayer({
-      mixer, timeline, clips: spellClips, models: segmentModels,
+      mixer, timeline, clips: spellClips, models: segmentModels, windows,
       // Each segment's effects start over as it starts, so one-shot ones (Thunder Clap's shockwave) play once.
       onEnter: (i) => {
         for (const m of segmentClocks[i]?.mixers ?? []) m.setTime(0)
@@ -360,6 +432,7 @@ export async function buildCharacter({ baseLook, dressed, assets, itemSpeed = 0.
   // Creature bind poses can be far from how they stand (the Skyborne travel form is five times as tall),
   // so a form frames on its first pose. It is one small mesh, so skinning it on the CPU is cheap.
   if (baseLook.form) box.setFromObject(root, true)
+  root.add(away)
   let headBone: THREE.Object3D | undefined
   root.traverse((o) => { if (o.userData.keyBoneId === HEAD_KEY_BONE) headBone ??= o })
 

@@ -31,7 +31,7 @@ public interface IBundleSource
     // What /api/v1/weapons/popular serves (PopularWeapons), and what is wrong with its list in this build.
     IReadOnlyList<WeaponGroup> PopularWeapons(int? classId);
     IReadOnlyList<string> WeaponProblems { get; }
-    // What /api/v1/spells serves (SpellCatalog), the effect models casting shows, and what is wrong with the picks.
+    // What /api/v1/spells serves (SpellCatalog), the effect models casting shows (on the caster and the enemy), and what is wrong with the library.
     IReadOnlyList<SpellInfo> Spells { get; }
     IReadOnlyList<int> SpellModels { get; }
     IReadOnlyList<string> SpellProblems { get; }
@@ -59,7 +59,7 @@ public sealed class BuildSessionSource(BuildSession session) : IBundleSource
     public IReadOnlyList<WeaponGroup> PopularWeapons(int? classId) => session.Weapons.For(classId);
     public IReadOnlyList<string> WeaponProblems => session.Weapons.Problems();
     public IReadOnlyList<SpellInfo> Spells => session.Spells.All;
-    public IReadOnlyList<int> SpellModels => session.Spells.CasterModels();
+    public IReadOnlyList<int> SpellModels => [.. session.Spells.CasterModels().Union(session.Spells.EnemyModels())];
     public IReadOnlyList<string> SpellProblems => session.Spells.Problems();
     public IReadOnlyList<TitleInfo> Titles => session.Identity.Titles;
     public IReadOnlyDictionary<int, RaceNames> Names => session.Identity.Names;

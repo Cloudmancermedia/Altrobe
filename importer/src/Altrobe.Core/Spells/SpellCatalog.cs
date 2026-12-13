@@ -154,9 +154,15 @@ public sealed class SpellCatalog
     public IReadOnlyList<SpellInfo> ForClass(int classId) => _all.Where(s => s.ClassId == classId).ToList();
 
     // Model files the caster shows while casting, ascending: precast, cast and channel kits, and effects
-    // landing on the caster. Step 3 adds the ones on the target.
+    // landing on the caster.
     public IReadOnlyList<int> CasterModels() => _all.SelectMany(s => s.Kits).Where(k => ShowsOnCaster(k))
         .SelectMany(k => k.Models.Select(m => m.FileDataId)).Distinct().Order().ToList();
+
+    // Model files shown away from the caster, ascending (Step 3): the missile, and what lands on the
+    // enemy (impact and aura kits on the target).
+    public IReadOnlyList<int> EnemyModels() => _all.Select(s => s.Missile?.FileDataId ?? 0).Where(id => id > 0)
+        .Concat(_all.SelectMany(s => s.Kits).Where(k => LandingEvents.Contains(k.Start) && k.Target != Caster).SelectMany(k => k.Models.Select(m => m.FileDataId)))
+        .Distinct().Order().ToList();
 
     // What is wrong with the library in this build: a class that learns abilities but has none with a
     // visual. The bake fails on any (Phase 3 — Spell Casts Spec).
