@@ -1,7 +1,7 @@
 // mountCharacter() over hand-written mounts (made-up IDs, not game data).
 import { describe, expect, test } from 'vitest'
-import type { MountsResponse } from '../api/types'
-import { mountCharacter, mountNotice, rideAnimations } from './mount'
+import type { MountChoice, MountsResponse } from '../api/types'
+import { findMount, mountCharacter, mountNotice, rideAnimations } from './mount'
 
 const mounts: MountsResponse = {
   build: '1.60.1.71139',
@@ -59,5 +59,29 @@ describe('rideAnimations', () => {
 
   test('a rider without the Mount pose stands on the mount, with a notice', () => {
     expect(rideAnimations('Run', [{ id: 0, name: 'Stand' }], horse)).toEqual({ rider: undefined, mount: 5, notices: ['the rider has no Mount animation; it stands'] })
+  })
+})
+
+describe('findMount, for the AI: a mount by name or Mount ID', () => {
+  const m = (mountId: number, name: string, locked?: boolean): MountChoice => ({ mountId, name, modelFileDataId: mountId, textures: [], scale: 1, ...(locked ? { locked } : {}) })
+  const all = [m(6, 'Brown Horse'), m(71, 'Gray Kodo'), m(101, 'Great White Kodo'), m(43, 'Green Mechanostrider'), m(57, 'Green Mechanostrider'), m(3120, 'Black Devilsaur Mount', true)]
+
+  test('an ID, an exact name in any case, or the one name holding the words', () => {
+    expect(findMount(all, 71)).toEqual({ mount: all[1] })
+    expect(findMount(all, '71')).toEqual({ mount: all[1] })
+    expect(findMount(all, 'gray kodo')).toEqual({ mount: all[1] })
+    expect(findMount(all, 'white kodo')).toEqual({ mount: all[2] })
+    expect(findMount(all, 'horse')).toEqual({ mount: all[0] })
+  })
+
+  test('several matches name them, with IDs where names repeat, for the model to pick one', () => {
+    expect(findMount(all, 'kodo')).toEqual({ error: 'more than one mount matches "kodo": Gray Kodo, Great White Kodo. Pass the full name.' })
+    expect(findMount(all, 'Green Mechanostrider')).toEqual({ error: 'more than one mount matches "Green Mechanostrider": Green Mechanostrider (mount 43), Green Mechanostrider (mount 57). Pass the full name or the Mount ID.' })
+  })
+
+  test('no match lists every mount; a locked one says it cannot be shown yet', () => {
+    expect(findMount(all, 'dragon')).toEqual({ error: 'no mount matches "dragon". Mounts: Brown Horse, Gray Kodo, Great White Kodo, Green Mechanostrider (mount 43), Green Mechanostrider (mount 57).' })
+    expect(findMount(all, 999)).toEqual({ error: 'no mount 999 in this build' })
+    expect(findMount(all, 'devilsaur')).toEqual({ error: 'the Black Devilsaur Mount model is locked in this build (unreleased), so it cannot be shown yet' })
   })
 })

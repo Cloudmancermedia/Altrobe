@@ -63,7 +63,7 @@ public class McpTests : IAsyncLifetime
         var tools = await (await Client()).ListToolsAsync(cancellationToken: Ct);
         var names = tools.Select(t => t.Name).ToHashSet();
         foreach (var n in new[] { "search_items", "search_sets", "equip_set", "build_outfit", "list_characters", "get_look", "equip_item", "unequip", "set_character", "set_customization",
-                     "randomize_customization", "reset_customization", "compare", "wear_main_outfit", "list_animations", "set_animation", "set_visibility", "set_view", "share_link", "describe_look" })
+                     "randomize_customization", "reset_customization", "compare", "wear_main_outfit", "list_animations", "set_animation", "set_visibility", "set_view", "share_link", "describe_look", "list_mounts", "set_mount" })
             Assert.Contains(n, names);
     }
 
@@ -326,6 +326,21 @@ public class McpTests : IAsyncLifetime
 
         await client.CallToolAsync("wear_main_outfit", new Dictionary<string, object?> { ["index"] = 1 }, cancellationToken: Ct);
         Assert.Equal(("wear_main_outfit", 0), (seen[1]["command"]!.GetValue<string>(), seen[1]["args"]!["index"]!.GetValue<int>()));
+    }
+
+    [Fact]
+    public async Task SetMountSendsTheNameOrIdAndWhichCharacterToTheTab()
+    {
+        // The tab holds the build's mounts and matches the name, as the Mount picker would.
+        var seen = new List<JsonObject>();
+        using var tab = await Tab(msg => { seen.Add(msg); return new JsonObject { ["ok"] = true, ["result"] = new JsonObject() }; });
+        var client = await Client();
+        await client.CallToolAsync("set_mount", new Dictionary<string, object?> { ["mount"] = "Gray Kodo", ["character"] = 1 }, cancellationToken: Ct);
+        await client.CallToolAsync("set_mount", new Dictionary<string, object?>(), cancellationToken: Ct);
+        await client.CallToolAsync("list_mounts", new Dictionary<string, object?>(), cancellationToken: Ct);
+        Assert.Equal(("set_mount", "Gray Kodo", 1), (seen[0]["command"]!.GetValue<string>(), seen[0]["args"]!["mount"]!.GetValue<string>(), seen[0]["args"]!["character"]!.GetValue<int>()));
+        Assert.Equal((null, 0), (seen[1]["args"]!["mount"], seen[1]["args"]!["character"]!.GetValue<int>()));
+        Assert.Equal("list_mounts", seen[2]["command"]!.GetValue<string>());
     }
 
     [Fact]

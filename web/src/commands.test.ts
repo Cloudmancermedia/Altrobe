@@ -359,6 +359,26 @@ describe('createCommands', () => {
     return { store, cmd, searched }
   }
 
+  test('set_mount puts a character on a mount by name or ID, and list_mounts names them all', () => {
+    const { store, cmd } = setup()
+    const mount = (mountId: number, name: string, extra = {}) => ({ mountId, name, modelFileDataId: mountId, textures: [], scale: 1, ...extra })
+    store.set({ mounts: [mount(6, 'Brown Horse'), mount(71, 'Gray Kodo'), mount(3037, 'White Kodo', { newInForever: true }), mount(3120, 'Black Devilsaur Mount', { newInForever: true, locked: true })] })
+    expect(cmd.list_mounts()).toEqual([
+      { mountId: 6, name: 'Brown Horse' }, { mountId: 71, name: 'Gray Kodo' },
+      { mountId: 3037, name: 'White Kodo', newInForever: true }, { mountId: 3120, name: 'Black Devilsaur Mount', newInForever: true, locked: true },
+    ])
+    expect(cmd.set_mount('brown horse').error).toBeUndefined()
+    expect(store.get().look.mount).toBe(6)
+    cmd.compare([{ race: 5, sex: 1 }])
+    expect(cmd.set_mount(3037, 1).error).toBeUndefined()
+    expect([store.get().look.mount, store.get().look.compare[0].mount]).toEqual([6, 3037])
+    expect(cmd.set_mount('kodo').error).toMatch(/more than one mount matches "kodo"/)
+    expect(cmd.set_mount('Black Devilsaur Mount').error).toMatch(/locked in this build/)
+    expect(cmd.set_mount('horse', 2).error).toBe('no side-by-side character 2')
+    expect(cmd.set_mount(null).error).toBeUndefined()
+    expect(store.get().look.mount).toBeUndefined()
+  })
+
   test('equipping reads inventory types the viewer resolved, so a two-hander takes off the off hand', () => {
     const { store, cmd } = setup()
     rememberItems(store, [{ itemId: 1, name: 'Sword', inventoryType: 13 }, { itemId: 2, name: 'Shield', inventoryType: 14 }, { itemId: 3, name: 'Greatsword', inventoryType: 17 }])

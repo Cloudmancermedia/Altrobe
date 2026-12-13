@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { ApiError, clearCache, features, getCharacters, getStatus, hostedPrompt, selectInstall } from './api/client'
+import { ApiError, clearCache, features, getCharacters, getMounts, getStatus, hostedPrompt, selectInstall } from './api/client'
 import { AboutDialog } from './components/AboutDialog'
 import { AiCounter } from './components/Ai'
 import { copyrightLine, gameDataLine, SUPPORT, TAGLINE, TUTORIAL } from './components/footer'
@@ -119,6 +119,8 @@ export default function App() {
       clearCache()
       const ch = await getCharacters()
       store.set({ characters: ch })
+      // For the AI's set_mount; the Mount picker loads its own copy (cached). A build without mounts has none.
+      getMounts().then((m) => store.set({ mounts: m.mounts }), () => store.set({ mounts: [] }))
       // The fragment first: after the first load it holds the current look. Then a preview link's path.
       const fromLink = lookFromLocation({ hash: location.hash, pathname: startPath }, { characters: known(ch) })
       if (fromLink?.look) {

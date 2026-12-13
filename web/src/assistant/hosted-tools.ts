@@ -150,8 +150,10 @@ export function createHostedTools(deps: ToolDeps): (name: string, input: Input, 
       freshStart = fresh
       if (fresh) {
         // clear_all isn't on the remote command channel; it takes off the gear, the animation and the
-        // side-by-side characters.
+        // side-by-side characters. It leaves the mount, as the Clear all button does, so a new look
+        // gets off it here.
         deps.cmd.clear_all()
+        deps.cmd.set_mount(null)
         await deps.settle?.()
       }
       // The races come with it: the model called list_characters for their IDs on most commands.
@@ -438,6 +440,8 @@ export function createHostedTools(deps: ToolDeps): (name: string, input: Input, 
       return { ...r, ...(removed.length ? { removed } : {}), ...(notes.length ? { note: notes.join(' ') } : {}) }
     },
     set_animation: (a) => command('set_animation', { name: a.name }),
+    // An empty name gets off the mount: the model sends '' sooner than null.
+    set_mount: (a) => command('set_mount', { mount: a.mount === '' || a.mount === undefined ? null : a.mount, character: a.character ?? 0 }),
 
     // Ideas only: the pairs that pass the name check show in the Identity panel, and the look stays as it is.
     // A name the lists already offer goes back too: the lists are the fallback, and the AI is there for new ones.

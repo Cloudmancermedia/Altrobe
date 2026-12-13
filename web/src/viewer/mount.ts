@@ -1,6 +1,7 @@
 // A mount as the viewer draws it: its creature model and skins, with no body layout or gear. The
 // rider sits on the mount's attachment 0 (ride.ts).
-import type { AnimationInfo, BaseLook, MountsResponse } from '../api/types'
+import type { AnimationInfo, BaseLook, MountChoice, MountsResponse } from '../api/types'
+import { mountLabel } from '../labels'
 import type { Dressed } from './dress'
 import type { CharacterSpec } from './prepare'
 
@@ -31,6 +32,32 @@ export function mountNotice(mounts: MountsResponse, mountId: number): string {
   return mount?.locked
     ? `the ${mount.name} model is locked in this build (unreleased); showing the character on foot`
     : `mount ${mountId} is not in this build; showing the character on foot`
+}
+
+/**
+ * The mount the AI names, by Mount ID or by name: an exact name in any case, else the one name holding
+ * every word. Otherwise an error the model can act on: the matches to choose from, or every mount.
+ */
+export function findMount(mounts: MountChoice[], query: string | number): { mount: MountChoice } | { error: string } {
+  const text = String(query).trim()
+  const found = (mount: MountChoice) => mount.locked
+    ? { error: `the ${mount.name} model is locked in this build (unreleased), so it cannot be shown yet` }
+    : { mount }
+  if (/^\d+$/.test(text)) {
+    const mount = mounts.find((m) => m.mountId === Number(text))
+    return mount ? found(mount) : { error: `no mount ${text} in this build` }
+  }
+  const lower = text.toLowerCase()
+  const words = lower.split(/\s+/).filter(Boolean)
+  const exact = mounts.filter((m) => m.name.toLowerCase() === lower)
+  const matches = exact.length ? exact : mounts.filter((m) => words.length && words.every((w) => m.name.toLowerCase().includes(w)))
+  if (matches.length === 1) return found(matches[0])
+  const names = (list: MountChoice[]) => list.map((m) => mountLabel(m, mounts)).join(', ')
+  if (matches.length > 1) {
+    const ids = new Set(matches.map((m) => m.name)).size < matches.length
+    return { error: `more than one mount matches "${text}": ${names(matches)}. Pass the full name${ids ? ' or the Mount ID' : ''}.` }
+  }
+  return { error: `no mount matches "${text}". Mounts: ${names(mounts.filter((m) => !m.locked))}.` }
 }
 
 const named = (list: AnimationInfo[], name: string) => list.find((a) => a.name.toLowerCase() === name.toLowerCase())

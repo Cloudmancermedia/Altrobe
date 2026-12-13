@@ -33,6 +33,10 @@ public sealed class McpTools(AppState state, TabSession tab)
           (all of tier 1 and tier 2 in the beta). Show them when asked, and say the build has no name for the
           pieces rather than inventing one; the set name is real.
         - set_animation makes every character play an animation, such as Run; list_animations lists them.
+        - set_mount puts a character on a mount by name ("Gray Kodo") or Mount ID; any race rides any mount, and
+          it sheathes the weapons. list_mounts lists them; newInForever marks the ones Forever added, and a locked
+          one (its model unreleased in this build) cannot be shown yet. A druid form cannot ride. Call compare
+          before giving side-by-side characters their mounts: compare replaces them.
         - To describe the look in words, start from describe_look and keep to the items it names.
         - Race IDs come from list_characters. Customization option and choice IDs come from get_look.
         - Weapons have a type (sword, axe, ...) and hands (one-hand, two-hand, ...). A two-hander in the main
@@ -286,6 +290,18 @@ public sealed class McpTools(AppState state, TabSession tab)
     [Description("World of Warcraft: Forever dressing room (Altrobe). Every character plays this animation on loop, such as Run or Walk; Stand is the default. A character without it stands.")]
     public Task<string> SetAnimation([Description("Animation name from list_animations")] string name, CancellationToken ct) =>
         Tab("set_animation", new() { ["name"] = name }, ct);
+
+    [McpServerTool(Name = "list_mounts", ReadOnly = true)]
+    [Description("World of Warcraft: Forever dressing room (Altrobe). Every mount in this build by name and Mount ID, for set_mount. newInForever marks the mounts Forever added; locked ones have an unreleased model and cannot be shown yet.")]
+    public Task<string> ListMounts(CancellationToken ct) => Tab("list_mounts", [], ct);
+
+    [McpServerTool(Name = "set_mount")]
+    [Description("World of Warcraft: Forever dressing room (Altrobe). Put a character on a mount, by name or Mount ID from list_mounts; any race rides any mount, and mounting sheathes the weapons. Leave mount out to get the character off.")]
+    public Task<string> SetMount(
+        [Description("Mount name, such as Gray Kodo, or Mount ID. Leave out to get off the mount.")] string? mount = null,
+        [Description("Which character: 0 is the main one (default), 1 the first side-by-side one")] int character = 0,
+        CancellationToken ct = default) =>
+        Tab("set_mount", new() { ["mount"] = mount, ["character"] = character }, ct);
 
     [McpServerTool(Name = "share_link", ReadOnly = true)]
     [Description("World of Warcraft: Forever dressing room (Altrobe). A link that opens the current look in Altrobe on any computer with Altrobe installed.")]

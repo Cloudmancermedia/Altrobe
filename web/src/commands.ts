@@ -10,6 +10,7 @@ import {
 } from './look/look'
 import { randomCustomization } from './viewer/customize'
 import { isSlotName, type SlotName } from './viewer/dress'
+import { findMount } from './viewer/mount'
 import type { AppState, Store } from './store'
 
 export type Result = { look: Look; error?: undefined } | { look?: undefined; error: string }
@@ -518,6 +519,15 @@ export function createCommands({ store, searchItems, appUrl, titles, searchSets,
     set_sheathe_on_back: (onBack: boolean) => apply(transitions.setSheatheOnBack(look(), onBack)),
     set_identity: (change: Parameters<typeof transitions.setIdentity>[1]) => apply(transitions.setIdentity(look(), change)),
     set_animation: (name: string) => apply(transitions.setAnimation(look(), name, store.get().animations)),
+    /** Every mount, for the AI; locked ones (unreleased models) can't be shown yet. */
+    list_mounts: () => store.get().mounts.map((m) => ({ mountId: m.mountId, name: m.name, ...(m.newInForever ? { newInForever: true } : {}), ...(m.locked ? { locked: true } : {}) })),
+    /** Puts a character (0 the main one, n the nth side-by-side one) on a mount by name or Mount ID; null gets it off. */
+    set_mount: (mount: string | number | null, character = 0): Result => {
+      if (mount === null) return apply(transitions.editCharacter(look(), character, (l) => transitions.setMount(l, null)))
+      const found = findMount(store.get().mounts, mount)
+      if ('error' in found) return { error: found.error }
+      return apply(transitions.editCharacter(look(), character, (l) => transitions.setMount(l, found.mount.mountId)))
+    },
     /** Replaces the whole look, e.g. from a saved file. Returns the notices from reading it. */
     open_look: (input: unknown): { look: Look | null; notices: string[] } => {
       const r = normalizeLook(input, { characters: characters()?.races.flatMap((x) => x.sexes.map((s) => ({ race: x.race, sex: s.sex }))) })

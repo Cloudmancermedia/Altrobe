@@ -93,6 +93,19 @@ describe('runRemoteCommand', () => {
     expect((await run('get_look')).result).toMatchObject({ animation: 'Run' })
   })
 
+  test('list_mounts and set_mount; get_look names each character\'s mount', async () => {
+    const { run, store } = setup()
+    store.set({ mounts: [{ mountId: 6, name: 'Brown Horse', modelFileDataId: 1, textures: [], scale: 1 }, { mountId: 71, name: 'Gray Kodo', modelFileDataId: 2, textures: [], scale: 1 }] })
+    expect((await run('list_mounts')).result).toEqual({ mounts: [{ mountId: 6, name: 'Brown Horse' }, { mountId: 71, name: 'Gray Kodo' }] })
+    expect((await run('set_mount', { mount: 'horse' })).result).toMatchObject({ mount: { mountId: 6, name: 'Brown Horse' } })
+    await run('compare', { characters: [{ race: 5, sex: 1 }] })
+    expect((await run('set_mount', { mount: 71, character: 1 })).ok).toBe(true)
+    expect(((await run('get_look')).result as { compare: unknown[] }).compare).toEqual([{ character: 'Undead female HD', wears: 'main outfit', mount: { mountId: 71, name: 'Gray Kodo' } }])
+    expect(await run('set_mount', { mount: 'dragon' })).toMatchObject({ ok: false, error: expect.stringMatching(/no mount matches "dragon"/) })
+    const off = await run('set_mount', { mount: null })
+    expect('mount' in (off.result as object)).toBe(false)
+  })
+
   test('get_look says who the character is, title and class in words; describe_look gives the text', async () => {
     const store = createStore(initialState())
     store.set({ characters: { build: 'b1', races: [{ race: 2, name: 'Orc', faction: 'horde', classes: [{ classId: 1, name: 'Warrior' }], sexes: [] }] } })
