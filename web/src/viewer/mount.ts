@@ -1,0 +1,43 @@
+// A mount as the viewer draws it: its creature model and skins, with no body layout or gear. The
+// rider sits on the mount's attachment 0 (ride.ts).
+import type { AnimationInfo, BaseLook, MountsResponse } from '../api/types'
+import type { Dressed } from './dress'
+import type { CharacterSpec } from './prepare'
+
+// The creature skin slots a mount's textures fill, in order (M2 texture types 11 to 13).
+const SKIN_SLOTS = [11, 12, 13]
+
+/** The mount's base look, dressing and display scale, or null when the build has no such mount. */
+export function mountCharacter(mounts: MountsResponse, mountId: number, spec: Pick<CharacterSpec, 'race' | 'sex' | 'models'>): { baseLook: BaseLook; dressed: Dressed; scale: number } | null {
+  const mount = mounts.mounts.find((m) => m.mountId === mountId)
+  if (!mount) return null
+  const replaceableTextures: Record<number, number> = {}
+  mount.textures.forEach((t, i) => { if (t > 0 && SKIN_SLOTS[i]) replaceableTextures[SKIN_SLOTS[i]] = t })
+  return {
+    baseLook: {
+      mountId, build: mounts.build, models: spec.models, race: spec.race, sex: spec.sex,
+      chrModelId: 0, modelFileDataId: mount.modelFileDataId, textureLayoutId: 0,
+      choices: [], geosets: [], textures: [], layers: [], sections: [], sectionLayers: [],
+      animations: mounts.animations[mount.modelFileDataId] ?? [],
+    },
+    dressed: { layers: [], geosets: [], geosetChanges: [], replaceableTextures, attachments: [], notes: [] },
+    scale: mount.scale,
+  }
+}
+
+const named = (list: AnimationInfo[], name: string) => list.find((a) => a.name.toLowerCase() === name.toLowerCase())
+
+/**
+ * The animation IDs a mounted character plays: the rider holds the Mount pose while the mount plays the
+ * chosen animation (it stands when none is chosen), except MountSpecial, the rear-up, which both play.
+ * Undefined means Stand.
+ */
+export function rideAnimations(anim: string | undefined, rider: AnimationInfo[], mount: AnimationInfo[]): { rider?: number; mount?: number; notices: string[] } {
+  const notices: string[] = []
+  const special = anim?.toLowerCase() === 'mountspecial'
+  const pose = (special && named(rider, 'MountSpecial')) || named(rider, 'Mount')
+  if (!pose) notices.push('the rider has no Mount animation; it stands')
+  const played = anim ? named(mount, anim) : undefined
+  if (anim && !played) notices.push(`the mount has no ${anim} animation; it stands`)
+  return { rider: pose?.id, mount: played?.id, notices }
+}

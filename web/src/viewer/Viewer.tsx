@@ -3,7 +3,9 @@ import { animUrl, modelUrl, textureUrl } from '../api/client'
 import type { ResolvedItem } from '../api/types'
 import type { Look, View } from '../look/look'
 import { buildCharacter, type AssetUrls } from './character'
+import { rideAnimations } from './mount'
 import { prepareCharacter, type CharacterSpec } from './prepare'
+import { ride } from './ride'
 import { tooltipClass, type TooltipMode } from './tooltip'
 import { Stage, type StageView } from './stage'
 
@@ -102,7 +104,7 @@ function StageCell({ stage, cell, count, look, itemSpeed, onNotices, onResolved,
     return () => { view.nameplate = null }
   }, [view, plate])
 
-  const specKey = `${cell.spec.race}:${cell.spec.sex}:${cell.spec.models}:${cell.spec.form ?? ''}:${cell.spec.formChoice ?? ''}`
+  const specKey = `${cell.spec.race}:${cell.spec.sex}:${cell.spec.models}:${cell.spec.form ?? ''}:${cell.spec.formChoice ?? ''}:${cell.spec.mount ?? ''}`
   // Only what changes the dressed result; camera moves do not rebuild the character.
   const worn = cell.outfit ?? look
   const custom = cell.main ? look.custom : cell.custom ?? {}
@@ -117,11 +119,24 @@ function StageCell({ stage, cell, count, look, itemSpeed, onNotices, onResolved,
       const prepared = await prepareCharacter(cell.spec, { ...look, items: worn.items, hide: worn.hide, sheathed: cell.sheathed, sheatheOnBack: cell.sheatheOnBack, custom }, cell.main)
       if (cancelled) return
       onResolved?.(prepared.resolved)
-      // The look names an animation; each character plays it if its body model has it, else stands.
+      // The look names an animation; each character plays it if its body model has it, else stands. On a
+      // mount, the mount plays it and the rider holds the Mount pose.
       const animNotices: string[] = []
-      const anim = cell.anim ? prepared.baseLook.animations?.find((a) => a.name.toLowerCase() === cell.anim!.toLowerCase()) : undefined
-      if (cell.anim && !anim) animNotices.push(`${cell.label} has no ${cell.anim} animation; it stands`)
-      const character = await buildCharacter({ baseLook: prepared.baseLook, dressed: prepared.dressed, assets: assets(prepared.baseLook.build), itemSpeed, animId: anim?.id })
+      let character
+      if (prepared.mount) {
+        const { mount } = prepared
+        const ids = rideAnimations(cell.anim, prepared.baseLook.animations ?? [], mount.baseLook.animations ?? [])
+        animNotices.push(...ids.notices.map((n) => `${cell.label}: ${n}`))
+        const [rider, steed] = await Promise.all([
+          buildCharacter({ baseLook: prepared.baseLook, dressed: prepared.dressed, assets: assets(prepared.baseLook.build), itemSpeed, animId: ids.rider }),
+          buildCharacter({ baseLook: mount.baseLook, dressed: mount.dressed, assets: assets(mount.baseLook.build), itemSpeed, animId: ids.mount }),
+        ])
+        character = ride(rider, steed, mount.scale)
+      } else {
+        const anim = cell.anim ? prepared.baseLook.animations?.find((a) => a.name.toLowerCase() === cell.anim!.toLowerCase()) : undefined
+        if (cell.anim && !anim) animNotices.push(`${cell.label} has no ${cell.anim} animation; it stands`)
+        character = await buildCharacter({ baseLook: prepared.baseLook, dressed: prepared.dressed, assets: assets(prepared.baseLook.build), itemSpeed, animId: anim?.id })
+      }
       if (cancelled) { character.dispose(); return }
       const reframe = framedSpec.current !== specKey
       framedSpec.current = specKey

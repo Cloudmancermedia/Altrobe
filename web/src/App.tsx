@@ -183,12 +183,12 @@ export default function App() {
   const [panelTab, setPanelTab] = useState<'find' | 'character'>('find')
   const cells: ViewerCell[] = useMemo(() => [
     {
-      key: 'main', main: true, spec: { race: look.race, sex: look.sex, models: look.models, form: look.form, formChoice: look.formChoice },
+      key: 'main', main: true, spec: { race: look.race, sex: look.sex, models: look.models, form: look.form, formChoice: look.formChoice, mount: look.mount },
       label: characterLabel(characters, look.race, look.sex, look.models, look.form),
       identity: identityFor(look.identity, look.race, look.sex, titles), anim: look.anim, sheathed: look.sheathed, sheatheOnBack: look.sheatheOnBack, autoRotate: look.autoRotate,
     },
     ...look.compare.map((c, i): ViewerCell => ({
-      key: `compare${i}`, main: false, spec: { race: c.race, sex: c.sex, models: c.models, form: c.form, formChoice: c.formChoice }, custom: c.custom,
+      key: `compare${i}`, main: false, spec: { race: c.race, sex: c.sex, models: c.models, form: c.form, formChoice: c.formChoice, mount: c.mount }, custom: c.custom,
       outfit: c.items ? { items: c.items, hide: c.hide ?? [] } : undefined,
       sheathed: ownSheathing(c) ? c.sheathed : look.sheathed, sheatheOnBack: ownSheathing(c) ? c.sheatheOnBack : look.sheatheOnBack,
       autoRotate: ownSheathing(c) ? c.autoRotate : look.autoRotate,
@@ -197,7 +197,7 @@ export default function App() {
       // Its own "Stand" means stand still, not play the main animation.
       anim: c.anim ? (c.anim === 'Stand' ? undefined : c.anim) : look.anim,
     })),
-  ], [look.race, look.sex, look.models, look.form, look.formChoice, look.compare, look.identity, look.anim, look.sheathed, look.sheatheOnBack, look.autoRotate, titles, allTitles, characters, identityFor])
+  ], [look.race, look.sex, look.models, look.form, look.formChoice, look.mount, look.compare, look.identity, look.anim, look.sheathed, look.sheatheOnBack, look.autoRotate, titles, allTitles, characters, identityFor])
 
   // Drop notices from characters no longer on screen.
   const cellKeys = cells.map((c) => c.key).join()

@@ -282,6 +282,27 @@ describe('transitions', () => {
     expect('form' in back.compare[0] || 'formChoice' in back.compare[0]).toBe(false)
   })
 
+  test('set_mount puts the character on a mount by Mount ID; any race rides, a form does not', () => {
+    const horse = transitions.setMount(bare, 6).look!
+    expect(horse.mount).toBe(6)
+    expect(transitions.setCharacter(horse, 5, 1, 'hd', characters).look!.mount).toBe(6)
+    expect('mount' in transitions.setMount(horse, null).look!).toBe(false)
+    expect(transitions.setMount(bare, 0).error).toBe('not a Mount ID: 0')
+    const cat = transitions.setCharacter(horse, 2, 0, 'hd', characters, 'cat').look!
+    expect([cat.form, cat.mount]).toEqual(['cat', undefined])
+    expect(transitions.setMount(cat, 6).error).toBe('a druid form cannot ride')
+  })
+
+  test('a side-by-side character rides its own mount, not the main one\'s', () => {
+    const two = transitions.setMount(transitions.compare(bare, [{ race: 2, sex: 0 }], characters).look!, 6).look!
+    expect(characterLook(two, 1).mount).toBeUndefined()
+    const kodo = transitions.editCharacter(two, 1, (l) => transitions.setMount(l, 71)).look!
+    expect([kodo.mount, kodo.compare[0].mount]).toEqual([6, 71])
+    expect(characterLook(kodo, 1).mount).toBe(71)
+    const off = transitions.editCharacter(kodo, 1, (l) => transitions.setMount(l, null)).look!
+    expect('mount' in off.compare[0]).toBe(false)
+  })
+
   test('set_customization stores choice IDs by option ID', () => {
     expect(transitions.setCustomization(bare, 20, 390).look!.custom).toEqual({ 20: 390 })
     expect(transitions.setCustomization(bare, 0, 390).error).toBeDefined()

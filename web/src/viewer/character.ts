@@ -127,6 +127,8 @@ export async function buildCharacter({ baseLook, dressed, assets, itemSpeed = 0.
   const notices: string[] = []
   const look = { ...baseLook, layers: [...baseLook.layers, ...dressed.layers], geosets: dressed.geosets }
   const show = new Set(look.geosets)
+  // A druid form or a mount: one creature model, shown whole, with nothing customized or dressed.
+  const creature = !!(baseLook.form || baseLook.mountId)
 
   // Composite every character texture type (1 skin, 6 hair, 19 eyes) in the browser, item layers included.
   const [{ textures }, body] = await Promise.all([
@@ -171,8 +173,7 @@ export async function buildCharacter({ baseLook, dressed, assets, itemSpeed = 0.
   for (const o of meshesOf(root)) {
     const data = userData(o)
     o.material = (await submeshMaterial(body.meta, data.submeshIndex, dressed.replaceableTextures)).material
-    // A form's creature model shows all its geosets; nothing customizes or dresses it.
-    o.visible = data.geosetId !== undefined && (!!baseLook.form || show.has(data.geosetId))
+    o.visible = data.geosetId !== undefined && (creature || show.has(data.geosetId))
     if (o.visible && skullGeoset(data.geosetId!) && (o as THREE.SkinnedMesh).isSkinnedMesh) skullMeshes.push(o as THREE.SkinnedMesh)
     // Every primitive shares one vertex buffer, so this is the bind-pose box of the whole model; it
     // avoids Box3.expandByObject, which skins every vertex on the CPU.
@@ -300,8 +301,8 @@ export async function buildCharacter({ baseLook, dressed, assets, itemSpeed = 0.
   mixer?.update(0)
   root.updateMatrixWorld(true)
   // Creature bind poses can be far from how they stand (the Skyborne travel form is five times as tall),
-  // so a form frames on its first pose. It is one small mesh, so skinning it on the CPU is cheap.
-  if (baseLook.form) box.setFromObject(root, true)
+  // so a creature frames on its first pose. It is one small mesh, so skinning it on the CPU is cheap.
+  if (creature) box.setFromObject(root, true)
   let headBone: THREE.Object3D | undefined
   root.traverse((o) => { if (o.userData.keyBoneId === HEAD_KEY_BONE) headBone ??= o })
 

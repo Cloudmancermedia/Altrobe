@@ -63,13 +63,13 @@ export function setPieceSlots(items: Look['items'], setPieces: ReadonlySet<numbe
 export function characterLook(look: Look, index: number): Look {
   const c = index > 0 ? look.compare[index - 1] : undefined
   if (!c) return look
-  const { identity: _, anim: mainAnim, sheathed: mainSheathed, sheatheOnBack: mainOnBack, autoRotate: mainRotate, form: _f, formChoice: _c, ...rest } = look
+  const { identity: _, anim: mainAnim, sheathed: mainSheathed, sheatheOnBack: mainOnBack, autoRotate: mainRotate, form: _f, formChoice: _c, mount: _m, ...rest } = look
   const anim = c.anim ? (c.anim === 'Stand' ? undefined : c.anim) : mainAnim
   const sheathed = ownSheathing(c) ? c.sheathed : mainSheathed, onBack = ownSheathing(c) ? c.sheatheOnBack : mainOnBack
   const autoRotate = ownSheathing(c) ? c.autoRotate : mainRotate
   return {
     ...rest, race: c.race, sex: c.sex, models: c.models, custom: c.custom ?? {}, items: c.items ?? look.items, hide: c.items ? c.hide ?? [] : look.hide, compare: [],
-    ...(c.form ? { form: c.form } : {}), ...(c.formChoice ? { formChoice: c.formChoice } : {}),
+    ...(c.form ? { form: c.form } : {}), ...(c.formChoice ? { formChoice: c.formChoice } : {}), ...(c.mount ? { mount: c.mount } : {}),
     ...(c.identity ? { identity: c.identity } : {}), ...(anim ? { anim } : {}), ...(sheathed ? { sheathed } : {}), ...(onBack ? { sheatheOnBack: onBack } : {}), ...(autoRotate ? { autoRotate } : {}),
   }
 }
@@ -196,7 +196,8 @@ export const transitions = {
 
   /**
    * Customization option IDs belong to one body model, so changing race, sex, models or form clears them.
-   * With `form`, the race's druid form shows instead of its body; a form's color is the race's own.
+   * With `form`, the race's druid form shows instead of its body; a form's color is the race's own. A
+   * form gets off its mount; any race keeps it.
    */
   setCharacter(look: Look, race: number, sex: number, models: ModelSet = look.models, characters?: CharactersResponse | null, form?: Form): Result {
     const err = characterError(characters, race, sex, models)
@@ -206,7 +207,7 @@ export const transitions = {
     const next: Look = { ...look, race, sex: sex as 0 | 1, models, custom: same ? look.custom : {} }
     delete next.form
     delete next.formChoice
-    if (form) next.form = form
+    if (form) { next.form = form; delete next.mount }
     if (form && look.formChoice && look.race === race && look.form === form) next.formChoice = look.formChoice
     return { look: next }
   },
@@ -216,6 +217,16 @@ export const transitions = {
     if (!look.form) return { error: 'this character is not in a druid form' }
     if (!isId(choiceId)) return { error: `not a choice ID: ${choiceId}` }
     return { look: { ...look, formChoice: choiceId } }
+  },
+
+  /** Puts the character on a mount (a Mount ID, MountChoice.mountId), or off it with null. */
+  setMount(look: Look, mountId: number | null): Result {
+    const next = { ...look }
+    delete next.mount
+    if (mountId === null) return { look: next }
+    if (!isId(mountId)) return { error: `not a Mount ID: ${mountId}` }
+    if (look.form) return { error: 'a druid form cannot ride' }
+    return { look: { ...next, mount: mountId } }
   },
 
   /** `options` are the main character's, from its base look; without them only the IDs' shape is checked. */
@@ -365,6 +376,8 @@ export const transitions = {
     delete next.formChoice
     if (after.form) next.form = after.form
     if (after.formChoice) next.formChoice = after.formChoice
+    delete next.mount
+    if (after.mount) next.mount = after.mount
     if (Object.keys(after.custom).length) next.custom = after.custom
     else delete next.custom
     if (after.identity && Object.keys(after.identity).length) next.identity = after.identity
@@ -485,6 +498,7 @@ export function createCommands({ store, searchItems, appUrl, titles, searchSets,
       set_visibility: (slot: SlotName | string, visible: boolean) => onSelected((l) => transitions.setVisibility(l, slot, visible)),
       set_character: (race: number, sex: number, models?: ModelSet, form?: Form) => onSelected((l) => transitions.setCharacter(l, race, sex, models ?? l.models, characters(), form)),
       set_form_color: (choiceId: number) => onSelected((l) => transitions.setFormColor(l, choiceId)),
+      set_mount: (mountId: number | null) => onSelected((l) => transitions.setMount(l, mountId)),
       set_customization: (optionId: number, choiceId: number, options: CustomizationOption[] | null) => onSelected((l) => transitions.setCustomization(l, optionId, choiceId, options)),
       randomize_customization: (options: CustomizationOption[] | null) => onSelected((l) => transitions.randomizeCustomization(l, options)),
       reset_customization: () => onSelected((l) => transitions.resetCustomization(l)),

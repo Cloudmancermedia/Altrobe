@@ -13,7 +13,8 @@
 //                 sheathe?,                 with its own outfit or animation, weapons away: "hip" or "back"
 //                 form?, formChoice? }],    a druid form, as on the main character
 //     form: "cat" | "bear" | "travel" | "moonkin",   optional: the race's druid form instead of its body
-//     formChoice: choiceId }                optional: the form's color; without, the default color
+//     formChoice: choiceId,                 optional: the form's color; without, the default color
+//     mount: mountId }                      optional: the Mount ID ridden (never with a form)
 // A share link carries it in the URL fragment, which browsers never send to a server:
 //   /#look=2.<base64url(card JSON)>.<base64url(deflate-raw(JSON of the rest))>
 // The card is what the link preview shows (race, sex, form, identity), left uncompressed because the preview
@@ -80,6 +81,8 @@ export interface CompareCharacter {
   /** A druid form in place of the body, and its color (a form choice ID); it shows no outfit or customizations. */
   form?: Form
   formChoice?: number
+  /** The mount it rides, by Mount ID; without it, the character stands on the ground. Never with a form. */
+  mount?: number
 }
 
 export interface Look {
@@ -106,6 +109,8 @@ export interface Look {
   /** A druid form in place of the body, and its color. The outfit stays for side-by-side characters wearing it. */
   form?: Form
   formChoice?: number
+  /** The mount the main character rides, by Mount ID. Side-by-side characters have their own. Never with a form. */
+  mount?: number
 }
 
 export interface LookResult {
@@ -161,6 +166,7 @@ export function normalizeLook(input: unknown, { characters }: { characters?: Kno
   const identity = readIdentity(input.identity, notices)
   if (identity) look.identity = identity
   Object.assign(look, readForm(input, notices, ''))
+  Object.assign(look, readMount(input, look.form, notices, ''))
   look.custom = readCustom(input.custom, notices)
   look.items = readItems(input.items, notices)
   look.hide = readHide(input.hide, notices)
@@ -187,6 +193,7 @@ export function normalizeLook(input: unknown, { characters }: { characters?: Kno
       if (typeof c.anim === 'string' && c.anim.trim()) entry.anim = c.anim.trim().slice(0, 40)
       else if (c.anim !== undefined) notices.push(`dropped animation ${JSON.stringify(c.anim)} in compare: not a name`)
       Object.assign(entry, readForm(c, notices, ' in compare'))
+      Object.assign(entry, readMount(c, entry.form, notices, ' in compare'))
       const own = !!(entry.items || entry.anim)
       if (own && (c.sheathe === 'hip' || c.sheathe === 'back')) {
         entry.sheathed = true
@@ -244,6 +251,14 @@ function readForm(input: Record<string, unknown>, notices: string[], where: stri
   return out
 }
 
+function readMount(input: Record<string, unknown>, form: Form | undefined, notices: string[], where: string): Pick<Look, 'mount'> {
+  if (input.mount === undefined) return {}
+  if (!isId(input.mount)) { notices.push(`dropped mount ${JSON.stringify(input.mount)}${where}: not a Mount ID`); return {} }
+  // In game, shapeshifting dismounts.
+  if (form) { notices.push(`dropped mount ${input.mount}${where}: a druid form cannot ride`); return {} }
+  return { mount: input.mount }
+}
+
 function readCustom(input: unknown, notices: string[]): Record<string, number> {
   const out: Record<string, number> = {}
   for (const [k, val] of Object.entries(isPlainObject(input) ? input : {})) {
@@ -290,6 +305,7 @@ export function canonicalLook(look: Look, { defaults = {} }: { defaults?: Record
   if (Object.keys(custom).length && !look.form) out.custom = custom
   if (look.form) out.form = look.form
   if (look.form && look.formChoice) out.formChoice = look.formChoice
+  if (look.mount && !look.form) out.mount = look.mount
   if (hide.length) out.hide = hide
   if (Object.keys(items).length) out.items = items
   if (look.identity && Object.keys(look.identity).length) out.identity = sortKeys({ ...look.identity })
@@ -311,6 +327,7 @@ export function canonicalLook(look: Look, { defaults = {} }: { defaults?: Record
       if (c.hide?.length) e.hide = [...new Set(c.hide)].sort()
       if (c.custom && Object.keys(c.custom).length) e.custom = sortKeys(c.custom)
     }
+    if (c.mount && !c.form) e.mount = c.mount
     if (c.identity && Object.keys(c.identity).length) e.identity = sortKeys({ ...c.identity })
     if (c.anim) e.anim = c.anim
     // One field, not the main look's two flags: six characters' worth keeps links short (look.test.ts).
