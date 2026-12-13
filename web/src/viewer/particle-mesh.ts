@@ -3,6 +3,13 @@
 // particleEmitter.cpp (buildVertex1, buildVertex2, BuildQuadT3): a head is scale.x by scale.y, turned
 // by its spin; a tail runs from the particle to its tip, as wide as scale.x. Sizes are in model units,
 // scaled by the bone's world scale like the game's InheritBoneScale.
+//
+// Multi-texture emitters blend three textures as the game's particle pixel shaders do
+// (WebWowViewerCpp m2ParticleShader_text.slang): Particle_2ColorTex_3AlphaTex multiplies the first two
+// textures' colour and all three alphas; with flag 0x40000000, Particle_3ColorTex_3AlphaTex multiplies
+// all three. The second and third textures are scaled and scroll per particle. EXP2's colour and
+// alpha multipliers apply after, and fragments under its alpha cutoff are dropped. Not handled: the
+// TXAC chunk, which picks a UV-distorting variant the reference itself only approximates.
 
 import * as THREE from 'three'
 import type { ParticleEmitterMeta } from '../api/types'
@@ -19,11 +26,17 @@ attribute vec2 iSize;
 attribute float iAngle;
 attribute float iCell;
 attribute float iKind;
+attribute vec4 iTex;
+attribute float iCutoff;
+uniform vec2 uLayerScale;
 uniform float uScale;
 uniform float uRows;
 uniform float uColumns;
 varying vec4 vColor;
 varying vec2 vUv;
+varying vec2 vUv2;
+varying vec2 vUv3;
+varying float vCutoff;
 void main() {
   vec3 center = (modelViewMatrix * vec4(iCenter, 1.0)).xyz;
   vec2 size = iSize * uScale;
@@ -51,20 +64,44 @@ void main() {
   gl_Position = projectionMatrix * vec4(center + corner.x * m0 + corner.y * m1, 1.0);
   vec2 cell = vec2(mod(iCell, uColumns), floor(iCell / uColumns));
   vUv = (cell + cornerUv) / vec2(uColumns, uRows);
+  vUv2 = cornerUv * uLayerScale.x + iTex.xy;
+  vUv3 = cornerUv * uLayerScale.y + iTex.zw;
   vColor = iColor;
+  vCutoff = iCutoff;
 }`
 
 const fragmentShader = /* glsl */ `
 uniform sampler2D uMap;
+uniform sampler2D uMap2;
+uniform sampler2D uMap3;
 uniform bool uHasMap;
+uniform int uCombiner;
+uniform float uColorMult;
+uniform float uAlphaMult;
 varying vec4 vColor;
 varying vec2 vUv;
+varying vec2 vUv2;
+varying vec2 vUv3;
+varying float vCutoff;
 void main() {
-  vec4 c = (uHasMap ? texture2D(uMap, vUv) : vec4(1.0)) * vColor;
-  if (c.a <= 0.0) discard;
+  vec4 tex = uHasMap ? texture2D(uMap, vUv) : vec4(1.0);
+  if (uCombiner == 1) {
+    vec4 mod2 = tex * texture2D(uMap2, vUv2);
+    tex = vec4(mod2.rgb, mod2.a * texture2D(uMap3, vUv3).a);
+  } else if (uCombiner == 2) {
+    tex = tex * texture2D(uMap2, vUv2) * texture2D(uMap3, vUv3);
+  }
+  vec4 c = vec4(tex.rgb * vColor.rgb * uColorMult, tex.a * vColor.a * uAlphaMult);
+  if (c.a <= 0.0 || c.a < vCutoff) discard;
   gl_FragColor = c;
   #include <colorspace_fragment>
 }`
+
+/** Stands in for a missing second or third texture: multiplying by it changes nothing. */
+const white = new THREE.DataTexture(new Uint8Array([255, 255, 255, 255]), 1, 1)
+white.needsUpdate = true
+
+const MULTI_TEXTURE = 0x10000000, THREE_COLOR_TEXTURES = 0x40000000
 
 /** A particle or ribbon emitter hung on a bone: runs on real time, restarts with setTime. */
 export interface EffectMesh {
@@ -78,7 +115,8 @@ export interface ParticleMesh extends EffectMesh {
   object: THREE.Mesh<THREE.InstancedBufferGeometry, THREE.ShaderMaterial>
 }
 
-export function createParticleMesh(emitter: ParticleEmitterMeta, texture: THREE.Texture | null, seed: number): ParticleMesh {
+/** `layers` are a multi-texture emitter's second and third textures. */
+export function createParticleMesh(emitter: ParticleEmitterMeta, texture: THREE.Texture | null, seed: number, layers: (THREE.Texture | null)[] = []): ParticleMesh {
   const kinds = quadKinds(emitter)
   const most = MAX_PARTICLES * kinds.length
   const instanced = (size: number) => new THREE.InstancedBufferAttribute(new Float32Array(most * size), size).setUsage(THREE.DynamicDrawUsage)
@@ -89,12 +127,14 @@ export function createParticleMesh(emitter: ParticleEmitterMeta, texture: THREE.
   const angle = instanced(1)
   const cell = instanced(1)
   const kind = instanced(1)
+  const tex = instanced(4)
+  const cutoff = instanced(1)
   const geometry = new THREE.InstancedBufferGeometry()
   // BuildQuadT3's corners: (-1, 1) gets the cell's (0, 0), so a tail's u = 0 edge is at the particle.
   geometry.setAttribute('corner', new THREE.Float32BufferAttribute([-1, 1, -1, -1, 1, 1, 1, -1], 2))
   geometry.setAttribute('cornerUv', new THREE.Float32BufferAttribute([0, 0, 0, 1, 1, 0, 1, 1], 2))
   geometry.setIndex([0, 1, 2, 2, 1, 3])
-  const attrs = { iCenter: center, iTail: tail, iColor: color, iSize: size, iAngle: angle, iCell: cell, iKind: kind }
+  const attrs = { iCenter: center, iTail: tail, iColor: color, iSize: size, iAngle: angle, iCell: cell, iKind: kind, iTex: tex, iCutoff: cutoff }
   for (const [name, a] of Object.entries(attrs)) geometry.setAttribute(name, a)
   geometry.instanceCount = 0
 
@@ -107,6 +147,12 @@ export function createParticleMesh(emitter: ParticleEmitterMeta, texture: THREE.
       uRows: { value: emitter.rows },
       uColumns: { value: emitter.columns },
       uScale: { value: 1 },
+      uMap2: { value: layers[0] ?? white },
+      uMap3: { value: layers[1] ?? white },
+      uLayerScale: { value: new THREE.Vector2().fromArray(emitter.multiTexture?.scale ?? [1, 1]) },
+      uCombiner: { value: emitter.multiTexture && emitter.flags & MULTI_TEXTURE ? (emitter.flags & THREE_COLOR_TEXTURES ? 2 : 1) : 0 },
+      uColorMult: { value: emitter.exp2?.colorMult ?? 1 },
+      uAlphaMult: { value: emitter.exp2?.alphaMult ?? 1 },
     },
     transparent: true,
     depthWrite: false,
@@ -165,6 +211,8 @@ export function createParticleMesh(emitter: ParticleEmitterMeta, texture: THREE.
         angle.setX(n, k === 'head' ? spinAngle(emitter, p) : 0)
         cell.setX(n, k === 'head' ? a.cell : a.tailCell)
         kind.setX(n, k === 'head' ? 0 : 1)
+        tex.setXYZW(n, p.tex?.[0]?.[0] ?? 0, p.tex?.[0]?.[1] ?? 0, p.tex?.[1]?.[0] ?? 0, p.tex?.[1]?.[1] ?? 0)
+        cutoff.setX(n, a.alphaCutoff)
         n++
       }
     }

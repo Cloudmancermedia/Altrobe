@@ -18,6 +18,10 @@
 // particle along its velocity for tailLength seconds (no longer than its age with flag 0x400). Not
 // simulated: squirt bursts, wind, model particles, and the emitter-facing (0x1000) and
 // velocity-facing (0x4) head orientations: every head faces the camera.
+//
+// Multi-texture emitters (flag 0x10000000) give each particle a random offset and scroll speed for
+// their second and third textures, and EXP2 adds an alpha cutoff over the particle's life and
+// replaces the zSource track (particleEmitter.cpp, animationManager.cpp).
 
 import type { ParticleCurve, ParticleEmitterMeta, ParticleTrack } from '../api/types'
 
@@ -38,6 +42,8 @@ export interface Particle {
   /** Spin angle at birth (radians) and spin speed (radians a second). */
   spin0: number
   spin: number
+  /** Multi-texture emitters: for the second and third textures, UV offset (x, y) and scroll speed (x, y). */
+  tex?: number[][]
 }
 
 export interface EmitterState {
@@ -104,7 +110,8 @@ export function spawn(e: ParticleEmitterMeta, tMs: number, random: () => number)
   const [ax, ay] = [one(e, 'areaX', tMs), one(e, 'areaY', tMs)]
   const vertical = one(e, 'verticalRange', tMs)
   const horizontal = one(e, 'horizontalRange', tMs)
-  const zSource = one(e, 'zSource', tMs)
+  // With EXP2 the game takes zSource from the EXP2 record, not the track.
+  const zSource = e.exp2 ? e.exp2.zSource : one(e, 'zSource', tMs)
   let pos = [0, 0, 0]
   let dir = [0, 0, 1]
   if (e.emitterType === 1) {
@@ -140,6 +147,21 @@ export function spawn(e: ParticleEmitterMeta, tMs: number, random: () => number)
     seed: Math.floor(random() * 0x10000),
     spin0: vary(e.baseSpin, e.baseSpinVariation),
     spin: vary(e.spin, e.spinVariation),
+    // particleEmitter.cpp: a random start in 0..1 and a speed of mid plus a random share of range.
+    tex: e.multiTexture?.scrollMid.map((mid, i) => {
+      const range = e.multiTexture!.scrollRange[i] ?? [0, 0]
+      return [random(), random(), mid[0] + range[0] * signed(random), mid[1] + range[1] * signed(random)]
+    }),
+  }
+}
+
+/** Moves a multi-texture particle's texture offsets on by `dt` seconds, wrapped into 0..1. */
+export function scrollTextures(p: Particle, dt: number) {
+  for (const t of p.tex ?? []) {
+    for (let i = 0; i < 2; i++) {
+      const x = t[i] + t[i + 2] * dt
+      t[i] = x - Math.floor(x)
+    }
   }
 }
 
@@ -184,6 +206,7 @@ export function advance(s: EmitterState, dt: number, place?: Place) {
   const drag = e.drag > 0 ? Math.exp(-e.drag * dt) : 1
   for (const p of s.particles) {
     p.age += dt
+    scrollTextures(p, dt)
     for (let i = 0; i < 3; i++) {
       p.vel[i] = (p.vel[i] + gravity[i] * dt) * drag
       p.pos[i] += p.vel[i] * dt
@@ -233,7 +256,10 @@ export function twinkle(e: ParticleEmitterMeta, p: Particle): number {
   return vary * entry + min
 }
 
-/** Colour (0-1), alpha, half-size (x, y) in model units, and the head's and tail's atlas cells for one particle. */
+/**
+ * Colour (0-1), alpha, half-size (x, y) in model units, the head's and tail's atlas cells, and the
+ * EXP2 alpha cutoff (0 without EXP2) for one particle.
+ */
 export function appearance(e: ParticleEmitterMeta, p: Particle) {
   const f = Math.min(p.age / p.life, 1)
   const scale = sampleCurve(e.scale, f, [1, 1])
@@ -243,5 +269,6 @@ export function appearance(e: ParticleEmitterMeta, p: Particle) {
     size: [scale[0] * p.size[0], (scale[1] ?? scale[0]) * p.size[1]],
     cell: Math.round(sampleCurve(e.headCell, f, [0])[0]),
     tailCell: Math.round(sampleCurve(e.tailCell, f, [0])[0]),
+    alphaCutoff: e.exp2 ? sampleCurve(e.exp2.alphaCutoff, f, [0])[0] : 0,
   }
 }

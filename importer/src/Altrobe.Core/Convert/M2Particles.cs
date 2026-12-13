@@ -35,7 +35,8 @@ static class M2Particles
             var bone = M2Bin.U16(d, p + 0x14);
             var texId = M2Bin.U16(d, p + 0x16);
             // Multi-textured emitters pack three 5-bit texture indices; the first is the base texture.
-            var texIndex = (flags & MultiTexture) != 0 ? texId & 0x1F : texId;
+            var multi = (flags & MultiTexture) != 0;
+            var texIndex = multi ? texId & 0x1F : texId;
             var tex = texIndex < m2.Textures.Length ? m2.Textures[texIndex] : null;
             var g = ModelConverter.ToGltf(M2Bin.V3(d, p + 0x08));
             var hasBone = bone < m2.Bones.Length;
@@ -94,6 +95,8 @@ static class M2Particles
                 ["baseSpinVariation"] = M2Bin.F32(d, p + 0x17C),
                 ["spin"] = M2Bin.F32(d, p + 0x180),
                 ["spinVariation"] = M2Bin.F32(d, p + 0x184),
+                ["multiTexture"] = multi ? MultiTextureFields(m2, d, p, texId) : null,
+                ["exp2"] = Exp2Fields(m2, data, i),
             });
         }
         return list;
@@ -146,6 +149,63 @@ static class M2Particles
         else v = new Vector3(0, 0, -M2Bin.F32(d, at));
         var g = ModelConverter.ToGltf(v);
         return [g.X, g.Y, g.Z];
+    }
+
+    static uint? FileDataId(M2Model m2, int index) =>
+        index < m2.Textures.Length && m2.Textures[index] is { Type: 0, FileDataId: > 0 } t ? t.FileDataId : null;
+
+    // Flag 0x10000000, as WebWowViewerCpp's particleEmitter.cpp reads it: three textures, and for the
+    // second and third a UV scale (multiTextureParamX at 0x2C) and a scroll speed per axis, mid plus a
+    // random share of range (multiTextureParam0 and 1, after the 476-byte M2ParticleOld).
+    static JsonObject MultiTextureFields(M2Model m2, ReadOnlySpan<byte> d, int p, int texId)
+    {
+        var full = m2.ParticleStride >= 492;
+        return new JsonObject
+        {
+            ["textureFileDataIds"] = new JsonArray(FileDataId(m2, texId & 0x1F), FileDataId(m2, (texId >> 5) & 0x1F), FileDataId(m2, (texId >> 10) & 0x1F)),
+            ["scale"] = new JsonArray(ScaleX(d[p + 0x2C]), ScaleX(d[p + 0x2D])),
+            ["scrollMid"] = Pairs(d, p + 0x1DC, full),
+            ["scrollRange"] = Pairs(d, p + 0x1E4, full),
+        };
+    }
+
+    // Two fixed point 6.9 vectors, or zeros in the short (476-byte) record that has none.
+    static JsonArray Pairs(ReadOnlySpan<byte> d, int at, bool present)
+    {
+        var list = new JsonArray();
+        for (var k = 0; k < 2; k++)
+            list.Add(present ? new JsonArray(Fp69(M2Bin.U16(d, at + k * 4)), Fp69(M2Bin.U16(d, at + k * 4 + 2))) : new JsonArray(0f, 0f));
+        return list;
+    }
+
+    // particleEmitter.cpp paramXTransform: whole part in the top three bits, 32nds in the low five.
+    static float ScaleX(byte x) => (x & 0x1F) / 32f + (x >> 5);
+
+    // Fixed point 6.9 with a sign bit (MathHelper::fp69ToFloat). The reference adds x >> 9 with the sign
+    // bit still in it; the 6-bit mask keeps a negative value's magnitude in range.
+    static float Fp69(ushort x)
+    {
+        var v = (x & 0x1FF) / 512f + ((x >> 9) & 0x3F);
+        return (x & 0x8000) != 0 ? -v : v;
+    }
+
+    // EXP2 record i (M2FileHeader.h Exp2Record): zSource, colorMult, alphaMult and an alphaCutoff
+    // lifetime curve, offsets counted from the chunk body. With EXP2 the game takes zSource from here
+    // instead of the emitter's track (WebWowViewerCpp animationManager.cpp).
+    static JsonObject? Exp2Fields(M2Model m2, byte[] data, int i)
+    {
+        if (m2.Exp2 is not var (body, size)) return null;
+        ReadOnlySpan<byte> x = data.AsSpan(body, size);
+        if (size < 8 || i >= M2Bin.U32(x, 0)) return null;
+        var at = (int)M2Bin.U32(x, 4) + i * 28;
+        if (at + 28 > size) return null;
+        return new JsonObject
+        {
+            ["zSource"] = M2Bin.F32(x, at),
+            ["colorMult"] = M2Bin.F32(x, at + 4),
+            ["alphaMult"] = M2Bin.F32(x, at + 8),
+            ["alphaCutoff"] = Curve(x, at + 12, 2, (s, o) => [M2Bin.I16(s, o) / 32767f], scalar: true),
+        };
     }
 
     // A fake animation block: int16 times (fractions of the particle's life) and values, both by offset

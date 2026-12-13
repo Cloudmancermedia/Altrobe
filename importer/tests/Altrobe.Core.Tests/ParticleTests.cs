@@ -48,7 +48,7 @@ public class ParticleTests
         }
     }
 
-    static byte[] Model(Action<Md20, int>? editRecord = null)
+    static byte[] Model(Action<Md20, int>? editRecord = null, byte[]? extraChunk = null)
     {
         var m = new Md20(8192);
         m.U32(0, 0x3032444D);
@@ -65,8 +65,8 @@ public class ParticleTests
         m.F32(bones + 88 + 76 + 8, 1);
         m.Arr(0x2C, 2, bones);
 
-        var tex = m.Alloc(16);
-        m.Arr(0x50, 1, tex);
+        var tex = m.Alloc(3 * 16);
+        m.Arr(0x50, 3, tex);
 
         var p = m.Alloc(Record);
         m.Arr(0x128, 1, p);
@@ -123,11 +123,11 @@ public class ParticleTests
         BinaryPrimitives.WriteUInt32LittleEndian(md21, 0x3132444D);
         BinaryPrimitives.WriteUInt32LittleEndian(md21.AsSpan(4), (uint)m.B.Length);
         m.B.CopyTo(md21, 8);
-        var txid = new byte[12];
+        var txid = new byte[20];
         BinaryPrimitives.WriteUInt32LittleEndian(txid, 0x44495854);
-        BinaryPrimitives.WriteUInt32LittleEndian(txid.AsSpan(4), 4);
-        BinaryPrimitives.WriteUInt32LittleEndian(txid.AsSpan(8), 203839);
-        return [.. md21, .. txid];
+        BinaryPrimitives.WriteUInt32LittleEndian(txid.AsSpan(4), 12);
+        for (var i = 0; i < 3; i++) BinaryPrimitives.WriteUInt32LittleEndian(txid.AsSpan(8 + i * 4), 203839 + (uint)i);
+        return [.. md21, .. txid, .. extraChunk ?? []];
     }
 
     // Through JSON text, as the viewer reads it.
@@ -203,6 +203,61 @@ public class ParticleTests
         Assert.Equal([0f, 0f, 1f], Floats(e["color"]!["values"]![2]));
         Assert.Equal([1f, 0f], e["alpha"]!["values"]!.AsArray().Select(v => MathF.Round(v!.GetValue<float>(), 3)).ToArray());
         Assert.Equal([0.3f, 0.3f], Floats(e["scale"]!["values"]![0]));
+    }
+
+    [Fact]
+    public void ReadsTheMultiTextureFields()
+    {
+        var e = Emitter(Model((m, p) =>
+        {
+            m.U32(p + 0x04, 0x10000000 | 0x40000000);
+            m.U16(p + 0x16, 0 | 1 << 5 | 2 << 10);
+            m.B[p + 0x2C] = 0x20;  // 1 + 0/32
+            m.B[p + 0x2D] = 0x48;  // 2 + 8/32
+            // multiTextureParam0 (scroll mid) and multiTextureParam1 (scroll range), fixed point 6.9.
+            m.U16(p + 0x1DC, 0x0200); m.U16(p + 0x1DE, 0x0100);
+            m.U16(p + 0x1E0, 0x8100); m.U16(p + 0x1E2, 0);
+            m.U16(p + 0x1E4, 0x0080); m.U16(p + 0x1E6, 0);
+            m.U16(p + 0x1E8, 0); m.U16(p + 0x1EA, 0x0400);
+        }));
+        var mt = e["multiTexture"]!;
+        Assert.Equal([203839u, 203840u, 203841u], mt["textureFileDataIds"]!.AsArray().Select(x => x!.GetValue<uint>()).ToArray());
+        Assert.Equal([1f, 2.25f], Floats(mt["scale"]));
+        Assert.Equal([1f, 0.5f], Floats(mt["scrollMid"]![0]));
+        Assert.Equal([-0.5f, 0f], Floats(mt["scrollMid"]![1]));
+        Assert.Equal([0.25f, 0f], Floats(mt["scrollRange"]![0]));
+        Assert.Equal([0f, 2f], Floats(mt["scrollRange"]![1]));
+        Assert.Equal(203839u, e["textureFileDataId"]!.GetValue<uint>());
+    }
+
+    [Fact]
+    public void SingleTextureEmittersHaveNoMultiTextureOrExp2()
+    {
+        var e = Emitter(Model());
+        Assert.Null(e["multiTexture"]);
+        Assert.Null(e["exp2"]);
+    }
+
+    [Fact]
+    public void ReadsTheExp2Record()
+    {
+        // EXP2: M2Array<Exp2Record> whose offsets, and the cutoff curve's, count from the chunk body.
+        var body = new byte[44];
+        void W32(int at, uint v) => BinaryPrimitives.WriteUInt32LittleEndian(body.AsSpan(at), v);
+        void WF(int at, float v) => BinaryPrimitives.WriteSingleLittleEndian(body.AsSpan(at), v);
+        void W16(int at, short v) => BinaryPrimitives.WriteInt16LittleEndian(body.AsSpan(at), v);
+        W32(0, 1); W32(4, 8);
+        WF(8, 0.7f); WF(12, 1.5f); WF(16, 0.8f);
+        W32(20, 2); W32(24, 36); W32(28, 2); W32(32, 40);
+        W16(36, 0); W16(38, 32767); W16(40, 0); W16(42, 16384);
+        byte[] chunk = [.. BitConverter.GetBytes(0x32505845u), .. BitConverter.GetBytes((uint)body.Length), .. body];
+
+        var x = Emitter(Model(extraChunk: chunk))["exp2"]!;
+        Assert.Equal(0.7f, x["zSource"]!.GetValue<float>());
+        Assert.Equal(1.5f, x["colorMult"]!.GetValue<float>());
+        Assert.Equal(0.8f, x["alphaMult"]!.GetValue<float>());
+        Assert.Equal([0f, 1f], Floats(x["alphaCutoff"]!["times"]));
+        Assert.Equal([0f, 0.5f], Floats(x["alphaCutoff"]!["values"]).Select(v => MathF.Round(v, 3)).ToArray());
     }
 
     static JsonObject Ribbon(byte[] model) =>

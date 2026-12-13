@@ -79,3 +79,35 @@ describe('particle mesh', () => {
     expect(alpha.blendDst).toBe(THREE.OneMinusSrcAlphaFactor)
   })
 })
+
+describe('multi-texture particle mesh', () => {
+  const multi = (flags: number): ParticleEmitterMeta => ({
+    ...emitter(), flags,
+    multiTexture: { textureFileDataIds: [1, 2, 3], scale: [1, 2], scrollMid: [[0.5, 0], [0, 0]], scrollRange: [[0, 0], [0, 0]] },
+    exp2: { zSource: 0, colorMult: 1.5, alphaMult: 0.8 },
+  })
+
+  test('picks the game\'s combiner: 2 colour and 3 alpha textures, or 3 colour textures with flag 0x40000000', () => {
+    const shader = (m: ReturnType<typeof createParticleMesh>) => m.object.material.uniforms.uCombiner.value
+    const t = [new THREE.Texture(), new THREE.Texture()]
+    expect(shader(createParticleMesh(emitter(), null, 1))).toBe(0)
+    expect(shader(createParticleMesh(multi(0x10000000), null, 1, t))).toBe(1)
+    expect(shader(createParticleMesh(multi(0x50000000), null, 1, t))).toBe(2)
+  })
+
+  test('takes the EXP2 colour and alpha multipliers, and 1 without EXP2', () => {
+    const u = createParticleMesh(multi(0x10000000), null, 1).object.material.uniforms
+    expect([u.uColorMult.value, u.uAlphaMult.value]).toEqual([1.5, 0.8])
+    const plain = createParticleMesh(emitter(), null, 1).object.material.uniforms
+    expect([plain.uColorMult.value, plain.uAlphaMult.value]).toEqual([1, 1])
+  })
+
+  test('writes each particle\'s texture offsets and alpha cutoff', () => {
+    const m = createParticleMesh(multi(0x10000000), null, 7)
+    m.setTime(2)
+    const p = simulateTo(multi(0x10000000), 7, 2).particles[0]
+    const geo = m.object.geometry
+    expect(Array.from(geo.getAttribute('iTex').array.slice(0, 4))).toEqual([p.tex![0][0], p.tex![0][1], p.tex![1][0], p.tex![1][1]].map(Math.fround))
+    expect(geo.getAttribute('iCutoff').getX(0)).toBe(0)
+  })
+})

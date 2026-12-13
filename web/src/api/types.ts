@@ -377,6 +377,28 @@ export interface ParticleEmitterMeta {
   baseSpinVariation?: number
   spin?: number
   spinVariation?: number
+  /** Flag 0x10000000: three textures, the second and third scaled and scrolling (M2Particles.cs). */
+  multiTexture?: ParticleMultiTexture | null
+  /** The model's EXP2 record for this emitter, when it has one. */
+  exp2?: ParticleExp2 | null
+}
+
+export interface ParticleMultiTexture {
+  textureFileDataIds: (number | null)[]
+  /** UV scale of the second and third textures. */
+  scale: number[]
+  /** Scroll speed in UV units a second, per texture: mid plus up to range either way. */
+  scrollMid: number[][]
+  scrollRange: number[][]
+}
+
+export interface ParticleExp2 {
+  /** Replaces the zSource track. */
+  zSource: number
+  colorMult: number
+  alphaMult: number
+  /** Over the particle's life: fragments less opaque than this are not drawn. */
+  alphaCutoff?: ParticleCurve | null
 }
 
 /** An M2 ribbon emitter: a trail laid behind a bone (M2Ribbons.cs). Tracks are keyed in milliseconds. */

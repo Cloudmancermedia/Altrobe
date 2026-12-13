@@ -236,7 +236,9 @@ export async function buildCharacter({ baseLook, dressed, assets, itemSpeed = 0.
       const bone = e.boneNode ? item.gltf.scene.getObjectByName(rootName + ITEM_NAME_SEPARATOR + e.boneNode) : item.gltf.scene
       if (!bone) continue
       const map = e.textureFileDataId ? await pngTexture(assets, e.textureFileDataId, item.meta.textures[e.textureIndex]?.flags) : null
-      const pm = createParticleMesh(e, map, seed + e.index)
+      // The second and third textures scroll past their edges, so they always repeat (flags 0x1 | 0x2).
+      const layers = await Promise.all((e.multiTexture?.textureFileDataIds.slice(1) ?? []).map((id) => (id ? pngTexture(assets, id, 3) : null)))
+      const pm = createParticleMesh(e, map, seed + e.index, layers)
       pm.object.name = rootName + ITEM_NAME_SEPARATOR + pm.object.name
       bone.add(pm.object)
       emitters.push(pm)

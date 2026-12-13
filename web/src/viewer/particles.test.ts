@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'vitest'
 import type { ParticleEmitterMeta } from '../api/types'
-import { MAX_PARTICLES, advance, appearance, createState, quadKinds, rng, twinkle, sampleCurve, sampleTrack, simulateTo, spawn, spinAngle, tailVector, type Particle } from './particles'
+import { MAX_PARTICLES, advance, appearance, createState, quadKinds, rng, scrollTextures, twinkle, sampleCurve, sampleTrack, simulateTo, spawn, spinAngle, tailVector, type Particle } from './particles'
 
 const constant = (...v: number[]) => ({ durationMs: 1000, interpolation: 1, keys: [[0, ...v]] })
 
@@ -186,5 +186,56 @@ describe('quads (spell casts spec, Step 4)', () => {
     expect(one[0]).toBe(one[1])
     const two = spawn(glow({ flags: 0x80000, scaleVariation: [0.5, 0.5] }), 0, rng(3)).size
     expect(two[0]).not.toBe(two[1])
+  })
+})
+
+describe('multi-texture and EXP2', () => {
+  const multi = (over: Partial<ParticleEmitterMeta> = {}) => glow({
+    flags: 0x10000000,
+    multiTexture: { textureFileDataIds: [1, 2, 3], scale: [1, 2], scrollMid: [[0.5, 0], [0, -0.25]], scrollRange: [[0.1, 0], [0, 0]] },
+    ...over,
+  })
+
+  test('a multi-texture particle starts its two scrolling textures at random offsets, moving at mid plus up to range', () => {
+    const random = rng(3)
+    for (let i = 0; i < 50; i++) {
+      const p = spawn(multi(), 0, random)
+      for (const t of p.tex!) for (const x of t.slice(0, 2)) { expect(x).toBeGreaterThanOrEqual(0); expect(x).toBeLessThan(1) }
+      expect(p.tex![0][2]).toBeGreaterThanOrEqual(0.4); expect(p.tex![0][2]).toBeLessThanOrEqual(0.6)
+      expect(p.tex![1].slice(2)).toEqual([0, -0.25])
+    }
+    expect(spawn(glow(), 0, rng(3)).tex).toBeUndefined()
+  })
+
+  test('scrolling wraps each offset into 0 to 1', () => {
+    const p = particle({ tex: [[0.9, 0.5, 0.5, 0], [0.1, 0.1, 0, -0.25]] })
+    scrollTextures(p, 1)
+    expect(p.tex![0][0]).toBeCloseTo(0.4); expect(p.tex![0][1]).toBeCloseTo(0.5)
+    expect(p.tex![1][1]).toBeCloseTo(0.85)
+  })
+
+  test('advance scrolls the textures of live particles', () => {
+    const s = createState(multi(), 1)
+    advance(s, 0.5)
+    const p = s.particles[0]
+    const before = p.tex![0][0]
+    advance(s, 0.1)
+    expect(p.tex![0][0]).toBeCloseTo((before + p.tex![0][2] * 0.1) % 1)
+  })
+
+  test('the EXP2 alpha cutoff follows its curve over the particle\'s life, and is 0 without EXP2', () => {
+    const e = glow({ exp2: { zSource: 0, colorMult: 1, alphaMult: 1, alphaCutoff: { times: [0, 1], values: [0, 0.5] } } })
+    expect(appearance(e, particle({ age: 0.625 })).alphaCutoff).toBeCloseTo(0.25)
+    expect(appearance(glow(), particle({ age: 0.625 })).alphaCutoff).toBe(0)
+  })
+
+  test('the EXP2 zSource replaces the track: particles leave away from (0, 0, zSource)', () => {
+    const still = { areaX: constant(0), areaY: constant(0) }
+    const exp2 = (zSource: number) => ({ zSource, colorMult: 1, alphaMult: 1 })
+    // The track alone would send them down; EXP2's 0 overrides it.
+    const up = spawn(glow({ tracks: { ...glow().tracks, ...still, zSource: constant(1) }, exp2: exp2(0) }), 0, rng(1))
+    const down = spawn(glow({ tracks: { ...glow().tracks, ...still }, exp2: exp2(1) }), 0, rng(1))
+    expect(up.vel[1]).toBeGreaterThan(0)
+    expect(down.vel[1]).toBeLessThan(0)
   })
 })

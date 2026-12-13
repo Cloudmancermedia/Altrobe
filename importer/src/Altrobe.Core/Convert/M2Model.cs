@@ -36,6 +36,8 @@ sealed class M2Model : IM2Skeleton
     public bool ChunkedAnims => (Flags & 0x200000) != 0 || SkeletonFileDataId > 0;
     public (byte[] data, int baseOfs) InFileData => (_data, _md20);
     public List<string> Chunks = [];
+    // The EXP2 chunk's body (offset into the file, size): one extra record per particle emitter.
+    public (int body, int size)? Exp2;
     byte[] _data = [];
     int _md20;
     public Attachment[] Attachments = [];
@@ -44,7 +46,7 @@ sealed class M2Model : IM2Skeleton
     public uint SkeletonFileDataId;
     public uint[] GlobalSequences = [];  // global loop durations in ms (MD20 header offset 20)
 
-    const uint MD21 = 0x3132444D, MD20 = 0x3032444D, SFID = 0x44494653, TXID = 0x44495854, SKID = 0x44494B53, AFID = 0x44494641;
+    const uint MD21 = 0x3132444D, MD20 = 0x3032444D, SFID = 0x44494653, TXID = 0x44495854, SKID = 0x44494B53, AFID = 0x44494641, EXP2 = 0x32505845;
 
     public static M2Model Parse(byte[] data)
     {
@@ -68,6 +70,7 @@ sealed class M2Model : IM2Skeleton
                 case TXID: txid = ReadU32s(data, body, size / 4); break;
                 case SKID: m.SkeletonFileDataId = U32(data, body); break;
                 case AFID: m.AnimFileIds = M2Bin.ReadAfid(data, body, size); break;
+                case EXP2: m.Exp2 = (body, size); break;
             }
             pos = body + size;
         }
