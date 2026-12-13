@@ -53,6 +53,11 @@ public class BundleBakerTests : IDisposable
             [new FormLook("cat", 4, 2, [new FormChoice(1, "Black", 7700, [9700, 0, 0]), new FormChoice(2, "Purple", 7700, [9701, 0, 0])])],
             new Dictionary<int, IReadOnlyList<AnimationInfo>> { [7700] = [new(0, "Stand"), new(Anim("DruidCatClaw"), "DruidCatClaw"), new(135, "Fly")] }));
 
+        // A brown horse on model 7800; Fly is not on the mounts' short list.
+        public Task<MountSet> MountsAsync() => Task.FromResult(new MountSet(
+            [new MountChoice(6, "Brown Horse", 7800, [9800, 0, 0], 1)],
+            new Dictionary<int, IReadOnlyList<AnimationInfo>> { [7800] = [new(0, "Stand"), new(5, "Run"), new(Anim("MountSpecial"), "MountSpecial"), new(135, "Fly")] }));
+
         public List<(uint, int)> AnimationsAsked { get; } = [];
 
         public Task<string> AnimationAsync(uint fdid, int animId)
@@ -194,11 +199,11 @@ public class BundleBakerTests : IDisposable
         foreach (var f in new[] { "anims/7000/0.glb", "anims/7000/5.glb", "anims/7001/0.glb", "anims/7001/5.glb" })
             Assert.True(File.Exists(Path.Combine(AssetDir, f)), f);
         Assert.DoesNotContain(source.AnimationsAsked, a => a.Item2 == 135);
-        // Four for the Orc's bodies, two for the druid cat.
-        Assert.Equal(6, r.Manifest.Counts["animations"]);
+        // Four for the Orc's bodies, two for the druid cat, three for the horse.
+        Assert.Equal(9, r.Manifest.Counts["animations"]);
     }
 
-    static int Anim(string name) => BundleBaker.FormAnimations.Concat(BundleBaker.Animations).First(i => AnimationNames.Name(i) == name);
+    static int Anim(string name) => BundleBaker.FormAnimations.Concat(BundleBaker.Animations).Concat(BundleBaker.MountAnimations).First(i => AnimationNames.Name(i) == name);
 
     [Fact]
     public async Task DruidFormsAreBakedWithTheirModelsColorsAndShortListOfAnimations()
@@ -214,6 +219,22 @@ public class BundleBakerTests : IDisposable
             Assert.True(File.Exists(Path.Combine(AssetDir, f)), f);
         Assert.DoesNotContain(source.AnimationsAsked, a => a.Item2 == 135);
         Assert.Equal(1, r.Manifest.Counts["forms"]);
+    }
+
+    [Fact]
+    public async Task MountsAreBakedWithTheirModelsTexturesAndShortListOfAnimations()
+    {
+        var source = Source();
+        var r = await BundleBaker.BakeAsync(source, new BakeOptions(Out));
+
+        var mounts = Read(Path.Combine(BuildDir, "mounts.json"));
+        var horse = Assert.Single(mounts.GetProperty("mounts").EnumerateArray());
+        Assert.Equal((6, "Brown Horse", 7800), (horse.GetProperty("mountId").GetInt32(), horse.GetProperty("name").GetString(), horse.GetProperty("modelFileDataId").GetInt32()));
+        Assert.Equal([0, 5, Anim("MountSpecial")], mounts.GetProperty("animations").GetProperty("7800").EnumerateArray().Select(a => a.GetProperty("id").GetInt32()));
+        foreach (var f in new[] { "models/7800.glb", "textures/9800.png", "anims/7800/0.glb", "anims/7800/5.glb" })
+            Assert.True(File.Exists(Path.Combine(AssetDir, f)), f);
+        Assert.DoesNotContain(source.AnimationsAsked, a => a.Item2 == 135);
+        Assert.Equal(1, r.Manifest.Counts["mounts"]);
     }
 
     [Fact]

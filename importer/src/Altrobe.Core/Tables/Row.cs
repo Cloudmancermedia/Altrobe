@@ -20,6 +20,14 @@ public sealed class Row
 
     public string Str(string column) => _get(column) as string ?? "";
 
+    public float Float(string column) => _get(column) switch
+    {
+        float f => f,
+        double d => (float)d,
+        IConvertible c and not string => System.Convert.ToSingle(c),
+        _ => 0,
+    };
+
     public int[] Ints(string column) => _get(column) switch
     {
         null => [],

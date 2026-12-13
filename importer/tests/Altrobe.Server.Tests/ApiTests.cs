@@ -188,6 +188,16 @@ public class ApiTests : IClassFixture<ApiTests.Fixture>
     }
 
     [Fact]
+    public async Task MountsAreEmptyForABuildWithoutMountTables()
+    {
+        var client = await _app.Installed();
+        var mounts = await Body(await client.GetAsync("/api/v1/mounts"));
+        Assert.Equal(TestApp.Build, mounts.GetProperty("build").GetString());
+        Assert.Equal(0, mounts.GetProperty("mounts").GetArrayLength());
+        Assert.Empty(mounts.GetProperty("animations").EnumerateObject());
+    }
+
+    [Fact]
     public async Task FormsListTheBuildsDruidFormsAndNoneForAnOrcOnlyBuild()
     {
         var client = await _app.Installed();
