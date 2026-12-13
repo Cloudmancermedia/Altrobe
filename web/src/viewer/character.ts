@@ -340,7 +340,7 @@ export async function buildCharacter({ baseLook, dressed, assets, itemSpeed = 0.
   const windows: SpellWindow[] = []
   const away = new THREE.Group()
   away.name = 'spell_away'
-  if (timeline?.flight || timeline?.hit) {
+  if (timeline && (timeline.flights.length || timeline.hits.length)) {
     root.updateMatrixWorld(true)
     // An attachment the body lacks falls back to the chest (34), then the feet.
     const pointOf = (attachment: number) => {
@@ -352,41 +352,42 @@ export async function buildCharacter({ baseLook, dressed, assets, itemSpeed = 0.
     enemy.position.set(TARGET_YARDS, 0, 0)
     enemy.rotation.y = Math.PI
     away.add(enemy)
-    const flight = timeline.flight
-    if (flight) {
+    // One notice per missing model, however many ticks use it.
+    const note = (text: string) => { if (!notices.includes(text)) notices.push(text) }
+    // Each missile and each hit is its own model, since a channel's ticks overlap: the next missile flies
+    // while the last hit still shows.
+    await Promise.all(timeline.flights.map(async (flight, k) => {
       let model
-      try { model = await loadModel(assets, flight.missile.fileDataId) } catch { notices.push(`spell missile ${flight.missile.fileDataId} is missing`) }
-      if (model) {
-        const clocks = { mixers: [] as THREE.AnimationMixer[], emitters: [] as EffectMesh[] }
-        await mount(model, `spell_missile_${flight.missile.fileDataId}`, {}, 9001, clocks)
-        const scene = model.gltf.scene
-        scene.visible = false
-        away.add(scene)
-        itemRoots.push(scene)
-        const from = new THREE.Vector3()
-        const to = new THREE.Vector3()
-        windows.push({
-          from: flight.from, to: flight.to, objects: [scene],
-          onEnter: () => {
-            // From the hand where it is at release; to the enemy's chest, mirrored from the caster's.
-            root.updateMatrixWorld(true)
-            from.copy(pointOf(flight.missile.from))
-            to.set(TARGET_YARDS, pointOf(flight.missile.to).y, 0)
-            for (const m of clocks.mixers) m.setTime(0)
-            for (const e of clocks.emitters) e.setTime(0)
-          },
-          onProgress: (p) => scene.position.lerpVectors(from, to, p),
-        })
-      }
-    }
-    const hit = timeline.hit
-    if (hit) {
+      try { model = await loadModel(assets, flight.missile.fileDataId) } catch { note(`spell missile ${flight.missile.fileDataId} is missing`); return }
+      const clocks = { mixers: [] as THREE.AnimationMixer[], emitters: [] as EffectMesh[] }
+      await mount(model, `spell_missile_${k}_${flight.missile.fileDataId}`, {}, 9001 + k * 13, clocks)
+      const scene = model.gltf.scene
+      scene.visible = false
+      away.add(scene)
+      itemRoots.push(scene)
+      const from = new THREE.Vector3()
+      const to = new THREE.Vector3()
+      windows.push({
+        from: flight.from, to: flight.to, objects: [scene],
+        onEnter: () => {
+          // From the hand where it is at release; to the enemy's chest, mirrored from the caster's. A
+          // missile from the world position (-1: Arcane Missile) leaves from the chest; the data doesn't say where.
+          root.updateMatrixWorld(true)
+          from.copy(pointOf(flight.missile.from < 0 ? 34 : flight.missile.from))
+          to.set(TARGET_YARDS, pointOf(flight.missile.to).y, 0)
+          for (const m of clocks.mixers) m.setTime(0)
+          for (const e of clocks.emitters) e.setTime(0)
+        },
+        onProgress: (p) => scene.position.lerpVectors(from, to, p),
+      })
+    }))
+    await Promise.all(timeline.hits.map(async (hit, k) => {
       const clocks = { mixers: [] as THREE.AnimationMixer[], emitters: [] as EffectMesh[] }
       const objects: THREE.Object3D[] = []
       await Promise.all(hit.models.map(async (m, i) => {
         let effect
-        try { effect = await loadModel(assets, m.fileDataId) } catch { notices.push(`spell model ${m.fileDataId} is missing`); return }
-        await mount(effect, `spell_hit_${i}_${m.fileDataId}`, {}, 9100 + i * 7, clocks)
+        try { effect = await loadModel(assets, m.fileDataId) } catch { note(`spell model ${m.fileDataId} is missing`); return }
+        await mount(effect, `spell_hit_${k}_${i}_${m.fileDataId}`, {}, 9100 + k * 53 + i * 7, clocks)
         const scene = effect.gltf.scene
         scene.scale.setScalar(m.scale || 1)
         scene.position.copy(pointOf(m.attachment)).add(new THREE.Vector3(m.offset[0] ?? 0, m.offset[2] ?? 0, -(m.offset[1] ?? 0)))
@@ -402,7 +403,7 @@ export async function buildCharacter({ baseLook, dressed, assets, itemSpeed = 0.
           for (const e of clocks.emitters) e.setTime(0)
         },
       })
-    }
+    }))
   }
 
   // The chosen animation on loop, or the spell's timeline: Stand (ID 0, first variation) comes with the

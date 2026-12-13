@@ -53,8 +53,9 @@ export interface Hit { from: number; to: number; models: SpellModel[] }
 
 export interface Timeline {
   segments: Segment[]
-  flight: Flight | null
-  hit: Hit | null
+  /** Missiles in flight, in the order they leave: one, or one per tick of a channel's triggered spell. */
+  flights: Flight[]
+  hits: Hit[]
   /** One cast and the rest after it; playback goes round and round. */
   cycleMs: number
   /** Clips the visual asks for that the body has no fallback for. */
@@ -116,29 +117,37 @@ export function spellTimeline(spell: SpellInfo, { animations, clipMs, ranged = '
   add('rest', REST_MS, STAND, true, [])
 
   // Step 3: the missile leaves early in the cast and flies to the enemy, and what lands on the enemy
-  // shows there; a channel's lasts the channel. A slow missile stretches the stand at the end.
-  const hitModels = spell.kits.filter((k) => (k.start === IMPACT || k.start === AURA) && k.target === TARGET).flatMap((k) => k.models)
+  // shows there; a channel's lasts the channel. A channel with a triggered spell fires it every period,
+  // the first a period in (Arcane Missiles' aura doesn't tick on apply). A slow missile stretches the
+  // stand at the end.
+  const landing = (kits: SpellKit[]) => kits.filter((k) => (k.start === IMPACT || k.start === AURA) && k.target === TARGET).flatMap((k) => k.models)
+  const hitModels = landing(spell.kits)
   const channelled = segments.find((s) => s.phase === 'channel')
   const thrown = segments.find((s) => s.phase === 'cast' && (cast || shot))
-  let flight: Flight | null = null
-  let hit: Hit | null = null
-  if (channelled) {
-    if (hitModels.length) hit = { from: channelled.from, to: channelled.to, models: hitModels }
-  } else if (thrown) {
-    const release = thrown.from + Math.min(RELEASE_MS, thrown.to - thrown.from)
+  const flights: Flight[] = []
+  const hits: Hit[] = []
+  const fire = (release: number, m: SpellMissile | null, models: SpellModel[]) => {
     let land = release
-    const m = spell.missile
     if (m) {
       const from = release + Math.round(m.launchDelay * 1000)
       const travel = m.speed > 0 ? (TARGET_YARDS / m.speed) * 1000 : 0
       land = from + Math.round(Math.max(travel, m.minDuration * 1000))
-      flight = { from, to: land, missile: m }
+      flights.push({ from, to: land, missile: m })
     }
-    if (hitModels.length) hit = { from: land, to: land + HIT_MS, models: hitModels }
+    if (models.length) hits.push({ from: land, to: land + HIT_MS, models })
   }
-  const end = Math.max(at, flight?.to ?? 0, hit?.to ?? 0)
+  if (channelled) {
+    if (hitModels.length) hits.push({ from: channelled.from, to: channelled.to, models: hitModels })
+    const t = spell.triggered
+    if (t && t.periodMs > 0) {
+      for (let tick = channelled.from + t.periodMs; tick <= channelled.to; tick += t.periodMs) fire(tick, t.missile, landing(t.kits))
+    }
+  } else if (thrown) {
+    fire(thrown.from + Math.min(RELEASE_MS, thrown.to - thrown.from), spell.missile, hitModels)
+  }
+  const end = Math.max(at, ...flights.map((f) => f.to), ...hits.map((h) => h.to))
   segments[segments.length - 1].to = end
-  return { segments, flight, hit, cycleMs: end, missing }
+  return { segments, flights, hits, cycleMs: end, missing }
 }
 
 /** The clips a timeline plays, Stand left out since it comes with the body. */

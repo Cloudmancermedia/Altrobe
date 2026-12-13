@@ -220,6 +220,12 @@
   "db2FileDataID": 1137828
  },
  {
+  "tableName": "SpellEffect",
+  "tableHash": "F04238A5",
+  "dbcFileDataID": 801787,
+  "db2FileDataID": 1140088
+ },
+ {
   "tableName": "SpellMisc",
   "tableHash": "C603EE28",
   "dbcFileDataID": 801798,

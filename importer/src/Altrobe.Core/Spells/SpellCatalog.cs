@@ -16,13 +16,19 @@ public sealed record SpellKit(int Kit, int Start, int End, int Target, int? Anim
 // minimum flight (seconds), motion and how long it lingers after impact (ms; 0 means the game's default).
 public sealed record SpellMissile(int FileDataId, int From, int To, float Speed, float LaunchDelay, float MinDuration, int MotionId, int DecayMs);
 
+// The spell a channel fires each tick (Arcane Missiles' Arcane Missile): from SpellEffect, a periodic
+// trigger aura (23) every PeriodMs, with the triggered spell's own visual kits and missile.
+public sealed record SpellTrigger(int SpellId, int PeriodMs, IReadOnlyList<SpellKit> Kits, SpellMissile? Missile);
+
 // One ability, its player ranks that share its first rank's visual together. Tree: its skill line's name
 // (Arcane, Feral Combat). CastMs from SpellCastTimes, DurationMs from SpellDuration (a channel's or an
 // aura's length). Ranged: it fires the bow, gun or crossbow (SpellMisc attribute 0x2). Forms: the druid
 // forms (FormCatalog keys) it can be cast in, from SpellShapeshift; NeedsForm when it can't be cast
 // unshifted (no attribute 0x80000 in Attributes[2]). ShiftsTo: the form a shapeshift spell turns into.
+// Triggered: for a channel, the spell it fires each tick, when that shows something away from the caster.
 public sealed record SpellInfo(int SpellId, string Name, int ClassId, string Tree, IReadOnlyList<int> Ranks, int CastMs, int DurationMs,
-    bool Ranged, IReadOnlyList<string> Forms, bool NeedsForm, string? ShiftsTo, IReadOnlyList<SpellKit> Kits, SpellMissile? Missile);
+    bool Ranged, IReadOnlyList<string> Forms, bool NeedsForm, string? ShiftsTo, IReadOnlyList<SpellKit> Kits, SpellMissile? Missile,
+    SpellTrigger? Triggered = null);
 
 // The Spell picker's library: every active ability each class learns in its own trees (SkillLine category
 // 7), resolved through the game's visual chain: Spell → SpellXSpellVisual → SpellVisualEvent →
@@ -36,7 +42,7 @@ public sealed class SpellCatalog
     // ability with none of those (Shield Wall, the druid's forms), the effect landing on the caster.
     static readonly int[] CasterEvents = [1, 3, 11];
     static readonly int[] LandingEvents = [6, 7];
-    const int Caster = 1, ClassCategory = 7;
+    const int Caster = 1, ClassCategory = 7, Channel = 11, PeriodicTriggerAura = 23;
     const int PassiveFlag = 0x40, RangedFlag = 0x2, CastableUnshiftedFlag = 0x80000;
 
     // Class skill lines that are not the class's own casting: Season of Discovery's rune engraving (2851)
@@ -75,6 +81,9 @@ public sealed class SpellCatalog
         var segments = tables.Get(T.AnimKitSegment).ToLookup(r => r.Int("ParentAnimKitID"));
         var visuals = tables.Get(T.SpellVisual).ToDictionary(r => r.Int("ID"));
         var missiles = tables.Get(T.SpellVisualMissile).ToLookup(r => r.Int("SpellVisualMissileSetID"));
+        var periodic = tables.Get(T.SpellEffect).Where(r => r.Int("DifficultyID") == 0 && r.Int("EffectAura") == PeriodicTriggerAura
+                && r.Int("EffectTriggerSpell") > 0 && r.Int("EffectAuraPeriod") > 0)
+            .GroupBy(r => r.Int("SpellID")).ToDictionary(g => g.Key, g => g.OrderBy(r => r.Int("EffectIndex")).First());
 
         int? AnimOf(int kit)
         {
@@ -100,6 +109,30 @@ public sealed class SpellCatalog
             .Where(m => m.FileDataId > 0)
             .ToList();
 
+        List<SpellKit> KitsOf(int visual) => events[visual].OrderBy(e => e.Int("StartEvent")).ThenBy(e => e.Int("TargetType")).ThenBy(e => e.Int("SpellVisualKitID"))
+            .Select(e => new SpellKit(e.Int("SpellVisualKitID"), e.Int("StartEvent"), e.Int("EndEvent"), e.Int("TargetType"), AnimOf(e.Int("SpellVisualKitID")), ModelsOf(e.Int("SpellVisualKitID"))))
+            .ToList();
+
+        // The visual's missile, flying at the speed and delays of the spell's SpellMisc row.
+        SpellMissile? MissileOf(int visual, Row m)
+        {
+            var row = visuals.TryGetValue(visual, out var vr) ? missiles[vr.Int("SpellVisualMissileSetID")].FirstOrDefault() : null;
+            return row != null && effectNames.TryGetValue(row.Int("SpellVisualEffectNameID"), out var mn) && mn.Int("ModelFileDataID") > 0
+                ? new(mn.Int("ModelFileDataID"), row.Int("Attachment"), row.Int("DestinationAttachment"), m.Float("Speed"),
+                    m.Float("LaunchDelay"), m.Float("MinDuration"), row.Int("SpellMissileMotionID"), row.Int("DecayTimeAfterImpact"))
+                : null;
+        }
+
+        // A channel's periodic trigger, kept when the triggered spell flies a missile or lands something on the target.
+        SpellTrigger? TriggerOf(int spell, IReadOnlyList<SpellKit> kits)
+        {
+            if (!kits.Any(k => k.Start == Channel) || !periodic.TryGetValue(spell, out var effect)) return null;
+            var id = effect.Int("EffectTriggerSpell");
+            if (!visualOf.TryGetValue(id, out var visual) || visual == 0 || misc.GetValueOrDefault(id) is not { } m) return null;
+            var trigger = new SpellTrigger(id, effect.Int("EffectAuraPeriod"), KitsOf(visual), MissileOf(visual, m));
+            return trigger.Missile != null || trigger.Kits.Any(LandsOnEnemy) ? trigger : null;
+        }
+
         foreach (var classId in abilities.Select(a => a.Int("ClassMask")).Distinct().SelectMany(ClassIds).Distinct().Order())
         {
             var bit = 1 << (classId - 1);
@@ -112,22 +145,16 @@ public sealed class SpellCatalog
                 var m = misc.GetValueOrDefault(id);
                 if (m == null || (m.Int("Attributes", 0) & PassiveFlag) != 0 || !visualOf.TryGetValue(id, out var visual) || visual == 0) continue;
                 var ranged = (m.Int("Attributes", 0) & RangedFlag) != 0;
-                var kits = events[visual].OrderBy(e => e.Int("StartEvent")).ThenBy(e => e.Int("TargetType")).ThenBy(e => e.Int("SpellVisualKitID"))
-                    .Select(e => new SpellKit(e.Int("SpellVisualKitID"), e.Int("StartEvent"), e.Int("EndEvent"), e.Int("TargetType"), AnimOf(e.Int("SpellVisualKitID")), ModelsOf(e.Int("SpellVisualKitID"))))
-                    .ToList();
+                var kits = KitsOf(visual);
                 if (!ranged && !kits.Any(k => ShowsOnCaster(k))) continue;
-                var missileRow = visuals.TryGetValue(visual, out var vr) ? missiles[vr.Int("SpellVisualMissileSetID")].FirstOrDefault() : null;
-                SpellMissile? missile = missileRow != null && effectNames.TryGetValue(missileRow.Int("SpellVisualEffectNameID"), out var mn) && mn.Int("ModelFileDataID") > 0
-                    ? new(mn.Int("ModelFileDataID"), missileRow.Int("Attachment"), missileRow.Int("DestinationAttachment"), m.Float("Speed"),
-                        m.Float("LaunchDelay"), m.Float("MinDuration"), missileRow.Int("SpellMissileMotionID"), missileRow.Int("DecayTimeAfterImpact"))
-                    : null;
+                var missile = MissileOf(visual, m);
                 var mask = shapeshift.GetValueOrDefault(id);
                 var forms = FormKeys.Where(f => (mask & (1 << (f.Form - 1))) != 0).Select(f => f.Key).Distinct().ToList();
                 var tree = lines[rows.First(r => r.Int("Spell") == id).Int("SkillLine")];
                 // A negative cast time (Arcane Shot's -1000000) marks a ranged shot: instant here.
                 var spell = new SpellInfo(id, names[id], classId, tree, ids.Where(r => visualOf.GetValueOrDefault(r) == visual).ToList(),
                     Math.Max(0, castTimes.GetValueOrDefault(m.Int("CastingTimeIndex"))), durations.GetValueOrDefault(m.Int("DurationIndex")),
-                    ranged, forms, forms.Count > 0 && (m.Int("Attributes", 2) & CastableUnshiftedFlag) == 0, Shapeshifts.GetValueOrDefault(id), kits, missile);
+                    ranged, forms, forms.Count > 0 && (m.Int("Attributes", 2) & CastableUnshiftedFlag) == 0, Shapeshifts.GetValueOrDefault(id), kits, missile, TriggerOf(id, kits));
                 resolved.Add(spell);
                 _byId[id] = spell;
             }
@@ -141,6 +168,9 @@ public sealed class SpellCatalog
     static bool ShowsOnCaster(SpellKit k) =>
         (CasterEvents.Contains(k.Start) && (k.Target == Caster || k.Start == 11) && (k.Anim != null || k.Models.Count > 0))
         || (LandingEvents.Contains(k.Start) && k.Target == Caster && k.Models.Count > 0);
+
+    // What lands on the enemy: impact and aura kits on the target with a model.
+    static bool LandsOnEnemy(SpellKit k) => LandingEvents.Contains(k.Start) && k.Target != Caster && k.Models.Count > 0;
 
     static IEnumerable<int> ClassIds(int mask) => Enumerable.Range(1, 31).Where(c => (mask & (1 << (c - 1))) != 0);
 
@@ -159,9 +189,9 @@ public sealed class SpellCatalog
         .SelectMany(k => k.Models.Select(m => m.FileDataId)).Distinct().Order().ToList();
 
     // Model files shown away from the caster, ascending (Step 3): the missile, and what lands on the
-    // enemy (impact and aura kits on the target).
-    public IReadOnlyList<int> EnemyModels() => _all.Select(s => s.Missile?.FileDataId ?? 0).Where(id => id > 0)
-        .Concat(_all.SelectMany(s => s.Kits).Where(k => LandingEvents.Contains(k.Start) && k.Target != Caster).SelectMany(k => k.Models.Select(m => m.FileDataId)))
+    // enemy (impact and aura kits on the target); a channel's triggered spell's too.
+    public IReadOnlyList<int> EnemyModels() => _all.SelectMany(s => new[] { s.Missile, s.Triggered?.Missile }).Select(m => m?.FileDataId ?? 0).Where(id => id > 0)
+        .Concat(_all.SelectMany(s => s.Kits.Concat(s.Triggered?.Kits ?? [])).Where(LandsOnEnemy).SelectMany(k => k.Models.Select(m => m.FileDataId)))
         .Distinct().Order().ToList();
 
     // What is wrong with the library in this build: a class that learns abilities but has none with a

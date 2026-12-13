@@ -462,13 +462,16 @@ export interface SpellModel { fileDataId: number; attachment: number; scale: num
 /** One visual event: from event `start` to `end` on `target` (1 caster, 2 target), an animation and models. */
 export interface SpellKit { kit: number; start: number; end: number; target: number; anim: number | null; models: SpellModel[] }
 export interface SpellMissile { fileDataId: number; from: number; to: number; speed: number; launchDelay: number; minDuration: number; motionId: number; decayMs: number }
+/** The spell a channel fires every `periodMs` (Arcane Missiles' Arcane Missile), with its own kits and missile. */
+export interface SpellTrigger { spellId: number; periodMs: number; kits: SpellKit[]; missile: SpellMissile | null }
 /**
  * A class ability from /spells or spells.json (SpellCatalog): all ranks share its visual. `tree` is its
  * skill line (Fire, Feral Combat). `ranged` shots fire the worn bow or gun. `forms` are the druid forms it
  * is cast in, `needsForm` when it can't be cast without one, `shiftsTo` the form a shapeshift turns into.
+ * `triggered`: for a channel, the spell it fires each tick; absent from bundles baked before it.
  */
 export interface SpellInfo {
   spellId: number; name: string; classId: number; tree: string; ranks: number[]; castMs: number; durationMs: number
   ranged: boolean; forms: string[]; needsForm: boolean; shiftsTo: string | null
-  kits: SpellKit[]; missile: SpellMissile | null
+  kits: SpellKit[]; missile: SpellMissile | null; triggered?: SpellTrigger | null
 }

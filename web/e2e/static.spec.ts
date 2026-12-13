@@ -204,7 +204,7 @@ test('casting a spell plays precast then cast, swapping its effect models, and t
   // second to the off-screen enemy, released at 1.9 s and landing at 2.4 s, where its hit (165890) shows.
   const at = async (t: number) => {
     await call(page, (h, s: number) => h.setTime(s), t)
-    return call(page, (h) => ({ bolt: h.shown(0, 'spell_missile_165891'), x: h.nodeWorld(0, 'spell_missile_165891')?.[0], hit: h.shown(0, 'spell_hit_0_165890') }))
+    return call(page, (h) => ({ bolt: h.shown(0, 'spell_missile_0_165891'), x: h.nodeWorld(0, 'spell_missile_0_165891')?.[0], hit: h.shown(0, 'spell_hit_0_0_165890') }))
   }
   const early = await at(2.0)
   const late = await at(2.3)
@@ -220,8 +220,8 @@ test('casting a spell plays precast then cast, swapping its effect models, and t
     const most = [-1, -1]
     const end = performance.now() + 3000
     const frame = () => {
-      if (h.shown(0, 'spell_missile_165891')) {
-        for (const i of [0, 1]) most[i] = Math.max(most[i], h.drawCount(0, `spell_missile_165891__ribbon_${i}`))
+      if (h.shown(0, 'spell_missile_0_165891')) {
+        for (const i of [0, 1]) most[i] = Math.max(most[i], h.drawCount(0, `spell_missile_0_165891__ribbon_${i}`))
       }
       if (performance.now() < end) requestAnimationFrame(frame)
       else done(most)
@@ -232,9 +232,9 @@ test('casting a spell plays precast then cast, swapping its effect models, and t
   expect(trails[1]).toBeGreaterThan(0)
   // Pause holds the cast where it is; Replay starts it again from the precast (Step 2).
   await page.getByRole('button', { name: 'Pause' }).click()
-  const held = await call(page, (h) => [h.shown(0, 'spell0_0_166807'), h.shown(0, 'spell1_0_166807'), h.shown(0, 'spell_missile_165891')])
+  const held = await call(page, (h) => [h.shown(0, 'spell0_0_166807'), h.shown(0, 'spell1_0_166807'), h.shown(0, 'spell_missile_0_165891')])
   await page.waitForTimeout(2000)
-  expect(await call(page, (h) => [h.shown(0, 'spell0_0_166807'), h.shown(0, 'spell1_0_166807'), h.shown(0, 'spell_missile_165891')])).toEqual(held)
+  expect(await call(page, (h) => [h.shown(0, 'spell0_0_166807'), h.shown(0, 'spell1_0_166807'), h.shown(0, 'spell_missile_0_165891')])).toEqual(held)
   await page.getByRole('button', { name: 'Replay' }).click()
   await expect(page.getByRole('button', { name: 'Pause' })).toBeVisible()
   expect(await call(page, (h) => [h.shown(0, 'spell0_0_166807'), h.shown(0, 'spell1_0_166807')])).toEqual([true, false])
@@ -242,6 +242,23 @@ test('casting a spell plays precast then cast, swapping its effect models, and t
   // Choosing an animation stops casting.
   await page.getByLabel('Animation', { exact: true }).selectOption({ index: 1 })
   expect(await call(page, (h) => (h.commands.get_look() as { spell?: number }).spell)).toBeUndefined()
+})
+
+test('Arcane Missiles fires a missile each second of its channel, each landing its own hit', async ({ page }) => {
+  await openApp(page)
+  await page.getByLabel('Spell', { exact: true }).selectOption({ label: 'Arcane Missiles' })
+  // Rank 1 channels for 3 s; its aura fires Arcane Missile (7268) every 1000 ms: missile 165570 flies
+  // 10 yards at 20 yards a second, and 166525 lands on the enemy's chest.
+  await settled(page, 1, (h: Hooks) => h.nodeWorld(0, 'spell_missile_2_165570') !== null && h.nodeWorld(0, 'spell_hit_2_0_166525') !== null)
+  const at = async (t: number) => {
+    await call(page, (h, s: number) => h.setTime(s), t)
+    return call(page, (h) => [0, 1, 2].map((k) => [h.shown(0, `spell_missile_${k}_165570`), h.shown(0, `spell_hit_${k}_0_166525`)]))
+  }
+  expect(await at(0.5)).toEqual([[false, false], [false, false], [false, false]])
+  expect(await at(1.2)).toEqual([[true, false], [false, false], [false, false]])
+  expect(await at(2.2)).toEqual([[false, true], [true, false], [false, false]])
+  expect(await at(3.6)).toEqual([[false, false], [false, true], [false, true]])
+  await expect(page.locator('.notices')).not.toContainText('Arcane Missiles')
 })
 
 test('the Animation list reads in plain words, grouped, and picking one plays the game\'s animation', async ({ page }) => {

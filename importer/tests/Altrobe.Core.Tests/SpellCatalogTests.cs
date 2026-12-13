@@ -85,6 +85,24 @@ public class SpellCatalogTests
             return this;
         }
 
+        // A periodic aura (SpellEffect): EffectAura 23 fires `trigger` every `periodMs` while it lasts.
+        public Fixture Effect(int spell, int aura, int trigger, int periodMs)
+        {
+            _t.Add(T.SpellEffect, R(("ID", Next()), ("SpellID", spell), ("DifficultyID", 0), ("EffectIndex", 0), ("Effect", 6), ("EffectAura", aura),
+                ("EffectAuraPeriod", periodMs), ("EffectTriggerSpell", trigger)));
+            return this;
+        }
+
+        // A spell no class learns, with only a visual and SpellMisc (speed), as triggered spells are.
+        public Fixture Triggered(int id, string name, int visual, float speed)
+        {
+            _t.Add(T.SpellName, R(("ID", id), ("Name_lang", name)))
+                .Add(T.SpellXSpellVisual, R(("ID", Next()), ("SpellID", id), ("SpellVisualID", visual), ("DifficultyID", 0)))
+                .Add(T.SpellMisc, R(("ID", Next()), ("SpellID", id), ("DifficultyID", 0), ("CastingTimeIndex", 0), ("DurationIndex", 0), ("Speed", speed),
+                    ("LaunchDelay", 0f), ("MinDuration", 0f), ("Attributes", new[] { 0, 0, 0 })));
+            return this;
+        }
+
         public SpellCatalog Build() => new(_t);
     }
 
@@ -170,6 +188,37 @@ public class SpellCatalogTests
     public void EnemyModelsAreTheMissileAndWhatLandsOnTheTarget()
     {
         Assert.Equal([166129, 166583], Fireball().Build().EnemyModels());
+    }
+
+    // Arcane Missiles (5143) channels for 3 s; its aura (23) fires Arcane Missile (7268) each second, which
+    // flies from the caster (-1) to the chest at 20 yards a second and lands on the target (kit 419).
+    static Fixture ArcaneMissiles() => new Fixture()
+        .Spell(5143, "Arcane Missiles", Mage, 225, durationMs: 3000).Event(225, 11, 12, 2, 729, loopAnim: 124, models: [(166526, 21), (166526, 22)])
+        .Effect(5143, 23, 7268, 1000)
+        .Triggered(7268, "Arcane Missile", 268, 20).Event(268, 3, 13, 1, 4509).Event(268, 6, 13, 2, 419, models: [(166530, 34)])
+        .Missile(268, 9932, 166531, -1, 34);
+
+    [Fact]
+    public void AChannelNamesTheSpellItFiresEachTick()
+    {
+        var missiles = ArcaneMissiles().Build().Get(5143)!;
+        var t = missiles.Triggered!;
+        Assert.Equal((7268, 1000), (t.SpellId, t.PeriodMs));
+        Assert.Equal((166531, -1, 34, 20f), (t.Missile!.FileDataId, t.Missile.From, t.Missile.To, t.Missile.Speed));
+        Assert.Equal([(6, 2, 166530)], t.Kits.Where(k => k.Models.Count > 0).SelectMany(k => k.Models.Select(m => (k.Start, k.Target, m.FileDataId))));
+        // The triggered missile and what it lands are drawn away from the caster.
+        Assert.Equal([166530, 166531], ArcaneMissiles().Build().EnemyModels());
+    }
+
+    [Fact]
+    public void OnlyAChannelFiresATriggeredSpell()
+    {
+        // Abolish Disease is a periodic aura on its target, not a channel; and a trigger with no visual shows nothing.
+        var catalog = Fireball().Effect(133, 23, 7268, 1000).Triggered(7268, "Arcane Missile", 268, 20).Missile(268, 9932, 166531, -1, 34)
+            .Spell(1515, "Tame Beast", Hunter, 300, durationMs: 20000, line: 163).Event(300, 11, 12, 1, 800, loopAnim: 124).Effect(1515, 23, 13535, 20000)
+            .Build();
+        Assert.Null(catalog.Get(133)!.Triggered);
+        Assert.Null(catalog.Get(1515)!.Triggered);
     }
 
     [Fact]

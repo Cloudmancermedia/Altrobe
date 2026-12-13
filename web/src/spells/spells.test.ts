@@ -83,39 +83,52 @@ describe('spellTimeline, missile and hit on the off-screen enemy (Step 3)', () =
     const t = spellTimeline(fireball24, opts())
     const release = 1500 + RELEASE_MS
     const land = release + Math.round((TARGET_YARDS / 24) * 1000)
-    expect(t.flight).toEqual({ from: release, to: land, missile: fireball24.missile })
-    expect(t.hit).toEqual({ from: land, to: land + HIT_MS, models: [fireball.kits[2].models[0]] })
+    expect(t.flights).toEqual([{ from: release, to: land, missile: fireball24.missile }])
+    expect(t.hits).toEqual([{ from: land, to: land + HIT_MS, models: [fireball.kits[2].models[0]] }])
     // Fireball at 10 yards lands 417 ms after release (spec, "Done when").
     expect(land - release).toBe(417)
   })
 
   test('a slow missile stretches the stand at the end, so the hit finishes before the next cast', () => {
     const t = spellTimeline({ ...fireball, missile: missile(2) }, opts())
-    expect(t.hit!.to).toBe(1700 + 5000 + HIT_MS)
-    expect(t.cycleMs).toBe(t.hit!.to)
+    expect(t.hits[0].to).toBe(1700 + 5000 + HIT_MS)
+    expect(t.cycleMs).toBe(t.hits[0].to)
     expect(t.segments.at(-1)).toMatchObject({ phase: 'rest', to: t.cycleMs })
   })
 
   test('the minimum duration and the launch delay hold a fast missile back', () => {
     const t = spellTimeline({ ...fireball, missile: missile(1000, { minDuration: 0.5, launchDelay: 0.1 }) }, opts())
-    expect([t.flight!.from, t.flight!.to]).toEqual([1700 + 100, 1700 + 100 + 500])
+    expect([t.flights[0].from, t.flights[0].to]).toEqual([1700 + 100, 1700 + 100 + 500])
   })
 
   test('with no missile, the hit lands at release; with no hit on the enemy, there is none', () => {
     const t = spellTimeline(fireball, opts())
-    expect(t.flight).toBeNull()
-    expect([t.hit!.from, t.hit!.to]).toEqual([1700, 1700 + HIT_MS])
-    expect(spellTimeline(spell([kit(3, 1, 55, model(165658, 19))]), opts()).hit).toBeNull()
+    expect(t.flights).toEqual([])
+    expect([t.hits[0].from, t.hits[0].to]).toEqual([1700, 1700 + HIT_MS])
+    expect(spellTimeline(spell([kit(3, 1, 55, model(165658, 19))]), opts()).hits).toEqual([])
   })
 
   test('a channel\'s hit on the enemy lasts the channel (Drain Life)', () => {
     const drainLife = spell([kit(11, 2, 124, model(12, 21)), kit(7, 2, null, model(13, 34))], 0, 5000)
-    expect(spellTimeline(drainLife, opts()).hit).toEqual({ from: 0, to: 5000, models: [model(13, 34)] })
+    expect(spellTimeline(drainLife, opts()).hits).toEqual([{ from: 0, to: 5000, models: [model(13, 34)] }])
   })
 
   test('a ranged shot releases its arrow the same way', () => {
     const arcaneShot = spell([kit(6, 2, null, model(2, 34))], 0, 0, { ranged: true, missile: missile(40) })
-    expect(spellTimeline(arcaneShot, opts()).flight).toMatchObject({ from: RELEASE_MS, to: RELEASE_MS + 250 })
+    expect(spellTimeline(arcaneShot, opts()).flights).toMatchObject([{ from: RELEASE_MS, to: RELEASE_MS + 250 }])
+  })
+
+  test('a channel fires its triggered spell each period: Arcane Missiles sends a missile a second, each with its own hit', () => {
+    // Rank 1 channels for 3 s and fires Arcane Missile (7268) every 1000 ms, the first one period in, since
+    // the aura doesn't tick on apply. Each flies 10 yards at 20 yards a second and lands its hit.
+    const hitModel = model(166530, 34)
+    const bolt = missile(20, { fileDataId: 166531, from: -1 })
+    const arcaneMissiles = spell([kit(11, 2, 124, model(166526, 21))], 0, 3000,
+      { triggered: { spellId: 7268, periodMs: 1000, kits: [kit(3, 1, null), kit(6, 2, null, hitModel)], missile: bolt } })
+    const t = spellTimeline(arcaneMissiles, opts())
+    expect(t.flights).toEqual([1000, 2000, 3000].map((from) => ({ from, to: from + 500, missile: bolt })))
+    expect(t.hits).toEqual([1500, 2500, 3500].map((from) => ({ from, to: from + HIT_MS, models: [hitModel] })))
+    expect(t.cycleMs).toBe(3500 + HIT_MS)
   })
 })
 
