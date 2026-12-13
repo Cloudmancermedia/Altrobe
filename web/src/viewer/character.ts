@@ -14,7 +14,8 @@ import { faceCamera, SPHERICAL_BILLBOARD } from './billboard'
 import type { Attachment, Dressed } from './dress'
 import { m2Material } from './m2-material'
 import { measureSkull, skullGeoset, type Skull } from './nameplate'
-import { createParticleMesh, type ParticleMesh } from './particle-mesh'
+import { createParticleMesh, type EffectMesh } from './particle-mesh'
+import { createRibbonMesh } from './ribbon-mesh'
 import { ITEM_NAME_SEPARATOR, itemRootName, prefixItemNames } from './prefix'
 import { createSpellPlayer, type SpellPlayer, type SpellWindow } from './spell-player'
 import { playInTurn } from './swings'
@@ -196,14 +197,14 @@ export async function buildCharacter({ baseLook, dressed, assets, itemSpeed = 0.
   // each mixer step since a bone without tracks keeps whatever rotation faceCamera last gave it;
   // `local` is the bone's animated rotation after that step.
   const billboards: { bone: THREE.Object3D; rest: THREE.Quaternion; local: THREE.Quaternion }[] = []
-  // Particle emitters (glows on shoulders and weapons) run on real time: their rates and lifespans are
+  // Particle and ribbon emitters (glows on shoulders and weapons, spell trails) run on real time: their rates and lifespans are
   // in seconds, unlike the item animation speed fudge above.
-  const emitters: ParticleMesh[] = []
+  const emitters: EffectMesh[] = []
   // Sets up one item or effect model under `rootName`: materials, billboard bones, its own animation
   // clock and particle emitters. Returns its meshes.
   // `own`, when given, also collects the model's clocks and emitters, so a spell can restart them.
   const mount = async (item: Awaited<ReturnType<typeof loadModel>>, rootName: string, replaceableTextures: Record<number, number>, seed: number,
-    own?: { mixers: THREE.AnimationMixer[]; emitters: ParticleMesh[] }) => {
+    own?: { mixers: THREE.AnimationMixer[]; emitters: EffectMesh[] }) => {
     const list = meshesOf(item.gltf.scene)
     for (const o of list) {
       o.material = (await submeshMaterial(item.meta, userData(o).submeshIndex, replaceableTextures)).material
@@ -236,9 +237,20 @@ export async function buildCharacter({ baseLook, dressed, assets, itemSpeed = 0.
       if (!bone) continue
       const map = e.textureFileDataId ? await pngTexture(assets, e.textureFileDataId, item.meta.textures[e.textureIndex]?.flags) : null
       const pm = createParticleMesh(e, map, seed + e.index)
+      pm.object.name = rootName + ITEM_NAME_SEPARATOR + pm.object.name
       bone.add(pm.object)
       emitters.push(pm)
       own?.emitters.push(pm)
+    }
+    for (const r of item.meta.ribbons ?? []) {
+      const bone = r.boneNode ? item.gltf.scene.getObjectByName(rootName + ITEM_NAME_SEPARATOR + r.boneNode) : item.gltf.scene
+      if (!bone) continue
+      const map = r.textureFileDataId ? await pngTexture(assets, r.textureFileDataId, r.textureIndex === null ? undefined : item.meta.textures[r.textureIndex]?.flags) : null
+      const rm = createRibbonMesh(r, map)
+      rm.object.name = rootName + ITEM_NAME_SEPARATOR + rm.object.name
+      bone.add(rm.object)
+      emitters.push(rm)
+      own?.emitters.push(rm)
     }
     return list
   }
@@ -289,7 +301,7 @@ export async function buildCharacter({ baseLook, dressed, assets, itemSpeed = 0.
   const animations = baseLook.animations ?? []
   const spellClips = new Map<number, THREE.AnimationClip>()
   const segmentModels: THREE.Object3D[][] = []
-  const segmentClocks: { mixers: THREE.AnimationMixer[]; emitters: ParticleMesh[] }[] = []
+  const segmentClocks: { mixers: THREE.AnimationMixer[]; emitters: EffectMesh[] }[] = []
   let timeline: ReturnType<typeof spellTimeline> | null = null
   if (spell) {
     const opts = { animations, ranged: spell.ranged }
@@ -343,7 +355,7 @@ export async function buildCharacter({ baseLook, dressed, assets, itemSpeed = 0.
       let model
       try { model = await loadModel(assets, flight.missile.fileDataId) } catch { notices.push(`spell missile ${flight.missile.fileDataId} is missing`) }
       if (model) {
-        const clocks = { mixers: [] as THREE.AnimationMixer[], emitters: [] as ParticleMesh[] }
+        const clocks = { mixers: [] as THREE.AnimationMixer[], emitters: [] as EffectMesh[] }
         await mount(model, `spell_missile_${flight.missile.fileDataId}`, {}, 9001, clocks)
         const scene = model.gltf.scene
         scene.visible = false
@@ -367,7 +379,7 @@ export async function buildCharacter({ baseLook, dressed, assets, itemSpeed = 0.
     }
     const hit = timeline.hit
     if (hit) {
-      const clocks = { mixers: [] as THREE.AnimationMixer[], emitters: [] as ParticleMesh[] }
+      const clocks = { mixers: [] as THREE.AnimationMixer[], emitters: [] as EffectMesh[] }
       const objects: THREE.Object3D[] = []
       await Promise.all(hit.models.map(async (m, i) => {
         let effect

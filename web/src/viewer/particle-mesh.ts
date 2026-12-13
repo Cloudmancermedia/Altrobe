@@ -43,11 +43,16 @@ void main() {
   #include <colorspace_fragment>
 }`
 
-export interface ParticleMesh {
-  object: THREE.Points<THREE.BufferGeometry, THREE.ShaderMaterial>
+/** A particle or ribbon emitter hung on a bone: runs on real time, restarts with setTime. */
+export interface EffectMesh {
+  object: THREE.Object3D
   update(dt: number): void
   setTime(t: number): void
   dispose(): void
+}
+
+export interface ParticleMesh extends EffectMesh {
+  object: THREE.Points<THREE.BufferGeometry, THREE.ShaderMaterial>
 }
 
 export function createParticleMesh(emitter: ParticleEmitterMeta, texture: THREE.Texture | null, seed: number): ParticleMesh {

@@ -12,7 +12,8 @@ public static class AssetConverter
     // of output don't need a bump.
     // 2: model metadata gains particle emitters (shoulder and weapon glows).
     // 3: an auto-attack's animation file holds every swing, not only the first.
-    public const int OutputVersion = 3;
+    // 4: model metadata gains ribbon emitters (spell missile and impact trails).
+    public const int OutputVersion = 4;
 
     public sealed record ConvertedModel(byte[] Glb, byte[] MetaJson, IReadOnlyList<uint> HardcodedTextures);
 

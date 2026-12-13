@@ -214,6 +214,22 @@ test('casting a spell plays precast then cast, swapping its effect models, and t
   expect(await at(2.6)).toMatchObject({ bolt: false, hit: true })
   expect((await at(1.0)).hit).toBe(false)
   await call(page, (h) => h.resume())
+  // On the real clock the bolt draws its two ribbon trails (Step 4) while it flies: watch every frame
+  // of a whole cast for the most each trail draws in flight.
+  const trails = await call(page, (h) => new Promise<number[]>((done) => {
+    const most = [-1, -1]
+    const end = performance.now() + 3000
+    const frame = () => {
+      if (h.shown(0, 'spell_missile_165891')) {
+        for (const i of [0, 1]) most[i] = Math.max(most[i], h.drawCount(0, `spell_missile_165891__ribbon_${i}`))
+      }
+      if (performance.now() < end) requestAnimationFrame(frame)
+      else done(most)
+    }
+    frame()
+  }))
+  expect(trails[0]).toBeGreaterThan(0)
+  expect(trails[1]).toBeGreaterThan(0)
   await expect(page.locator('.notices')).not.toContainText('Shadow Bolt')
   // Choosing an animation stops casting.
   await page.getByLabel('Animation', { exact: true }).selectOption({ index: 1 })

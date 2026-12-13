@@ -43,6 +43,11 @@ export function installTestHooks(stage: () => Stage | null) {
       for (; node; node = node.parent) if (!node.visible) return false
       return true
     },
+    /** Vertices or indices the named mesh draws (its draw range), or -1 when there is no such node. */
+    drawCount(i: number, name: string) {
+      const node = view(i).root.getObjectByName(name) as THREE.Mesh | undefined
+      return node?.geometry ? node.geometry.drawRange.count : -1
+    },
     drawn: (i: number) => view(i).drawn,
     attached: (i: number) => view(i).attached.map((a) => ({ itemId: a.itemId, attachmentId: a.attachmentId, rootName: a.rootName })),
     /** Each attached item node's matrix in the item root's own space, so body motion cancels out. */

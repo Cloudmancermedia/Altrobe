@@ -300,6 +300,7 @@ static class ModelConverter
             ["geosets"] = geosets,
             ["attachments"] = attachments,
             ["particles"] = M2Particles.Export(m2, open),
+            ["ribbons"] = M2Ribbons.Export(m2, open),
         };
 
         var hardcoded = m2.Textures.Where(t => t.Type == 0 && t.FileDataId != 0).Select(t => t.FileDataId).Distinct().ToArray();

@@ -71,7 +71,10 @@ Assets are converted on first request and cached with `Cache-Control: immutable`
 - `GET /assets/{build}/models/{fdid}.glb` and `.json` (skinned glTF plus metadata). The metadata's
   `particles` lists the model's particle emitters (glows on shoulders and weapons): bone, offset,
   texture, blend mode, generator, animated tracks and lifetime curves. The web app simulates and
-  draws them; spin, tails, wind and model particles are not drawn.
+  draws them; spin, tails, wind and model particles are not drawn. `ribbons` lists its ribbon
+  emitters (spell missile and impact trails): bone, offset, texture, material, edge rate and
+  lifetime, and colour, alpha, height, atlas cell and visibility tracks. The web app draws each as a
+  trail behind its bone.
 - `GET /assets/{build}/textures/{fdid}.png` (any BLP texture, item icons included)
 - `GET /assets/{build}/anims/{model}/{animId}.glb`: one animation for a body model's bones, with no
   meshes; the viewer plays it on the body it already loaded. `404` when the model has no such animation.

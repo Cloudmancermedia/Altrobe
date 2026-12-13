@@ -41,33 +41,8 @@ static class M2Particles
             var hasBone = bone < m2.Bones.Length;
             var offset = hasBone ? g - ModelConverter.ToGltf(m2.Bones[bone].Pivot) : g;
 
-            JsonObject? Track(int at, Func<ReadOnlySpan<byte>, int, float[]> read, int size)
-            {
-                var t = M2Track.Read(data, md20 + p + at, md20);
-                (uint[] times, float[][] values)? keys;
-                uint duration;
-                if (t.GlobalSeq >= 0)
-                {
-                    if (t.GlobalSeq >= m2.GlobalSequences.Length) return null;
-                    keys = t.Keys(0, data, md20, size, (s, o) => read(s, o));
-                    duration = m2.GlobalSequences[t.GlobalSeq];
-                }
-                else
-                {
-                    if (stand < 0 || standSource == null) return null;
-                    keys = t.Keys(stand, standSource.Value.data, standSource.Value.baseOfs, size, (s, o) => read(s, o));
-                    duration = m2.Sequences[stand].Duration;
-                }
-                if (keys == null) return null;
-                var (times, values) = keys.Value;
-                return new JsonObject
-                {
-                    ["durationMs"] = duration,
-                    ["interpolation"] = t.Interpolation,
-                    ["globalSequence"] = t.GlobalSeq >= 0 ? t.GlobalSeq : null,
-                    ["keys"] = new JsonArray(times.Select((time, j) => (JsonNode)new JsonArray([(JsonNode)time, .. values[j].Select(v => (JsonNode)v)])).ToArray()),
-                };
-            }
+            JsonObject? Track(int at, Func<ReadOnlySpan<byte>, int, float[]> read, int size) =>
+                StandTrack(m2, data, md20, p + at, stand, standSource, read, size);
             JsonObject? Float(int at) => Track(at, (s, o) => [M2Bin.F32(s, o)], 4);
 
             var tracks = new JsonObject();
@@ -120,6 +95,37 @@ static class M2Particles
             });
         }
         return list;
+    }
+
+    // An M2Track at `at` (an offset into the MD20 body) as JSON keys in milliseconds: the Stand
+    // sequence's keys, or a global sequence's. Null when it has none. Shared with M2Ribbons.
+    internal static JsonObject? StandTrack(M2Model m2, byte[] data, int md20, int at, int stand,
+        (byte[] data, int baseOfs, string source)? standSource, Func<ReadOnlySpan<byte>, int, float[]> read, int size)
+    {
+        var t = M2Track.Read(data, md20 + at, md20);
+        (uint[] times, float[][] values)? keys;
+        uint duration;
+        if (t.GlobalSeq >= 0)
+        {
+            if (t.GlobalSeq >= m2.GlobalSequences.Length) return null;
+            keys = t.Keys(0, data, md20, size, (s, o) => read(s, o));
+            duration = m2.GlobalSequences[t.GlobalSeq];
+        }
+        else
+        {
+            if (stand < 0 || standSource == null) return null;
+            keys = t.Keys(stand, standSource.Value.data, standSource.Value.baseOfs, size, (s, o) => read(s, o));
+            duration = m2.Sequences[stand].Duration;
+        }
+        if (keys == null) return null;
+        var (times, values) = keys.Value;
+        return new JsonObject
+        {
+            ["durationMs"] = duration,
+            ["interpolation"] = t.Interpolation,
+            ["globalSequence"] = t.GlobalSeq >= 0 ? t.GlobalSeq : null,
+            ["keys"] = new JsonArray(times.Select((time, j) => (JsonNode)new JsonArray([(JsonNode)time, .. values[j].Select(v => (JsonNode)v)])).ToArray()),
+        };
     }
 
     // Gravity in glTF axes. A plain float pulls along WoW -Z. With flag 0x800000 the 4 bytes are a

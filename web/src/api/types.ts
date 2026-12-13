@@ -334,6 +334,7 @@ export interface ModelMeta {
   bones?: ModelBone[]
   /** Converter version 2 and later. */
   particles?: ParticleEmitterMeta[]
+  ribbons?: RibbonEmitterMeta[]
 }
 
 /** An M2Track sampled for Stand or a global sequence: keys are [timeMs, ...value]. */
@@ -364,6 +365,26 @@ export interface ParticleEmitterMeta {
   scaleVariation: number[]
   headCell?: ParticleCurve | null
   drag: number
+}
+
+/** An M2 ribbon emitter: a trail laid behind a bone (M2Ribbons.cs). Tracks are keyed in milliseconds. */
+export interface RibbonEmitterMeta {
+  index: number
+  bone: number
+  boneNode: string | null
+  offsetGltf: number[]
+  textureIndex: number | null
+  textureFileDataId: number | null
+  blendMode: number
+  materialFlags: number
+  edgesPerSecond: number
+  /** Seconds an edge lasts, which sets the trail's length. */
+  edgeLifetime: number
+  /** Moves old edges along the world's up axis; positive rises. */
+  gravity: number
+  rows: number
+  columns: number
+  tracks: Partial<Record<'color' | 'alpha' | 'heightAbove' | 'heightBelow' | 'texSlot' | 'visibility', ParticleTrack>>
 }
 
 // Prompt box (/api/v1/assistant). The key itself never comes back, only a masked form.

@@ -4,11 +4,11 @@ using Altrobe.Core.Convert;
 
 namespace Altrobe.Core.Tests;
 
-// M2 particle emitters over a hand-built MD21 file: one Stand sequence, two bones, one texture, one
-// emitter whose tracks and lifetime curves are set to known values.
+// M2 particle and ribbon emitters over a hand-built MD21 file: one Stand sequence, two bones, one
+// texture, one material, one particle emitter and one ribbon whose tracks are set to known values.
 public class ParticleTests
 {
-    const int Header = 0x130, Version = 274, Record = 492;
+    const int Header = 0x130, Version = 274, Record = 492, RibbonRecord = 176;
 
     sealed class Md20(int size)
     {
@@ -90,6 +90,31 @@ public class ParticleTests
         m.F32(p + 0x134, 0.1f); m.F32(p + 0x138, 0.2f);
         m.F32(p + 0x174, 0.5f);
         editRecord?.Invoke(m, p);
+
+        // One material: two-sided (0x4), additive (4).
+        var mat = m.Alloc(4);
+        m.U16(mat, 0x4); m.U16(mat + 2, 4);
+        m.Arr(0x70, 1, mat);
+
+        // One ribbon (M2Ribbon, 176 bytes) on bone 1.
+        var r = m.Alloc(RibbonRecord);
+        m.Arr(0x120, 1, r);
+        m.I32(r, -1);
+        m.U32(r + 0x04, 1);
+        m.F32(r + 0x08, 0.1f); m.F32(r + 0x0C, 0.2f); m.F32(r + 0x10, 1.3f);
+        var idx = m.Alloc(2);
+        m.Arr(r + 0x14, 1, idx);
+        m.Arr(r + 0x1C, 1, idx);
+        m.Track(r + 0x24, [(0, a => { m.F32(a, 1f); m.F32(a + 4, 0.5f); m.F32(a + 8, 0.25f); })], 12);
+        m.Track(r + 0x38, [(0, a => m.I16(a, 16384))], 2);
+        m.Track(r + 0x4C, [(0, a => m.F32(a, 0.3f))], 4);
+        m.Track(r + 0x60, [(0, a => m.F32(a, 0.2f))], 4);
+        m.F32(r + 0x74, 50f);
+        m.F32(r + 0x78, 0.5f);
+        m.F32(r + 0x7C, 0.25f);
+        m.U16(r + 0x80, 1); m.U16(r + 0x82, 2);
+        m.Track(r + 0x84, [(0, a => m.U16(a, 1))], 2);
+        m.Track(r + 0x98, [(0, a => m.B[a] = 1), (500, a => m.B[a] = 0)], 1);
 
         // MD21 chunk around the MD20 body, then TXID with the texture's FileDataID.
         var md21 = new byte[8 + m.B.Length];
@@ -173,6 +198,40 @@ public class ParticleTests
         Assert.Equal([0f, 0f, 1f], Floats(e["color"]!["values"]![2]));
         Assert.Equal([1f, 0f], e["alpha"]!["values"]!.AsArray().Select(v => MathF.Round(v!.GetValue<float>(), 3)).ToArray());
         Assert.Equal([0.3f, 0.3f], Floats(e["scale"]!["values"]![0]));
+    }
+
+    static JsonObject Ribbon(byte[] model) =>
+        JsonNode.Parse(M2Ribbons.Export(M2Model.Parse(model), _ => throw new FileNotFoundException()).ToJsonString())![0]!.AsObject();
+
+    [Fact]
+    public void ReadsTheRibbonRecord()
+    {
+        var r = Ribbon(Model());
+        Assert.Equal(0, r["index"]!.GetValue<int>());
+        Assert.Equal("bone_1", r["boneNode"]!.GetValue<string>());
+        var off = Floats(r["offsetGltf"]);
+        Assert.Equal(0.1f, off[0], 4); Assert.Equal(0.3f, off[1], 4); Assert.Equal(-0.2f, off[2], 4);
+        Assert.Equal(203839u, r["textureFileDataId"]!.GetValue<uint>());
+        // Blend and render flags come from the ribbon's first material.
+        Assert.Equal(4, r["blendMode"]!.GetValue<int>());
+        Assert.Equal(0x4, r["materialFlags"]!.GetValue<int>());
+        Assert.Equal(50f, r["edgesPerSecond"]!.GetValue<float>());
+        Assert.Equal(0.5f, r["edgeLifetime"]!.GetValue<float>());
+        Assert.Equal(0.25f, r["gravity"]!.GetValue<float>());
+        Assert.Equal([1, 2], new[] { r["rows"]!.GetValue<int>(), r["columns"]!.GetValue<int>() });
+    }
+
+    [Fact]
+    public void RibbonTracksAreStandKeys()
+    {
+        var t = Ribbon(Model())["tracks"]!;
+        Assert.Equal([0f, 1f, 0.5f, 0.25f], Floats(t["color"]!["keys"]![0]));
+        // Alpha is fixed point: 16384 / 32767.
+        Assert.Equal(0.5f, Floats(t["alpha"]!["keys"]![0])[1], 3);
+        Assert.Equal([0f, 0.3f], Floats(t["heightAbove"]!["keys"]![0]));
+        Assert.Equal([0f, 0.2f], Floats(t["heightBelow"]!["keys"]![0]));
+        Assert.Equal([0f, 1f], Floats(t["texSlot"]!["keys"]![0]));
+        Assert.Equal([500f, 0f], Floats(t["visibility"]!["keys"]![1]));
     }
 
     [Fact]

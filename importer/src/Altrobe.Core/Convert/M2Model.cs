@@ -143,6 +143,8 @@ sealed class M2Model : IM2Skeleton
         // Particle emitters (header offset 0x128). A record is M2ParticleOld (476 bytes), plus the
         // multi-texture scroll fields (16 bytes) from version 272 or with flag 0x200 (wowdev.wiki/M2,
         // flag_new_particle_record). M2Particles reads the records.
+        // Ribbon emitters (header offset 0x120), 176 bytes each; M2Ribbons reads them.
+        if (d.Length >= 0x128) (RibbonCount, RibbonOfs) = ((int)U32(d, 0x120), (int)U32(d, 0x124));
         if (d.Length >= 0x130)
         {
             (ParticleCount, ParticleOfs) = ((int)U32(d, 0x128), (int)U32(d, 0x12C));
@@ -150,7 +152,7 @@ sealed class M2Model : IM2Skeleton
         }
     }
 
-    public int ParticleCount, ParticleOfs, ParticleStride;
+    public int ParticleCount, ParticleOfs, ParticleStride, RibbonCount, RibbonOfs;
 
     static (uint count, uint ofs) Arr(ReadOnlySpan<byte> d, int at) => (U32(d, at), U32(d, at + 4));
     internal static uint U32(ReadOnlySpan<byte> d, int at) => BinaryPrimitives.ReadUInt32LittleEndian(d[at..]);

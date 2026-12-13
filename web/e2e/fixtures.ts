@@ -26,6 +26,8 @@ export interface Hooks {
   /** The camera's angle around the character in view i, in degrees (0 is the front). */
   cameraAngle(i: number): number
   nodeWorld(i: number, name: string): number[] | null
+  /** Vertices or indices the named mesh draws, or -1 when there is no such node. */
+  drawCount(i: number, name: string): number
   drawn(i: number): { geosets: number[]; layerFiles: number[] }
   attached(i: number): { itemId: number; attachmentId: number; rootName: string }[]
   itemNodesLocal(i: number, rootName: string): Record<string, number[]> | null
