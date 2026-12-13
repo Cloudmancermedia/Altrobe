@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'vitest'
 import type { ParticleEmitterMeta } from '../api/types'
-import { MAX_PARTICLES, advance, appearance, createState, rng, sampleCurve, sampleTrack, simulateTo, spawn } from './particles'
+import { MAX_PARTICLES, advance, appearance, createState, quadKinds, rng, sampleCurve, sampleTrack, simulateTo, spawn, spinAngle, tailVector, type Particle } from './particles'
 
 const constant = (...v: number[]) => ({ durationMs: 1000, interpolation: 1, keys: [[0, ...v]] })
 
@@ -111,11 +111,61 @@ describe('simulation', () => {
   })
 
   test('appearance follows the life curves', () => {
-    const p = { pos: [0, 0, 0], vel: [0, 0, 0], age: 0.625, life: 1.25, sizeFactor: 1 }
-    const a = appearance(glow(), p)
+    const a = appearance(glow(), particle({ age: 0.625 }))
     expect(a.color).toEqual([0, 1, 0])
     expect(a.alpha).toBe(1)
-    expect(a.size).toBeCloseTo(0.2, 6)
+    expect(a.size[0]).toBeCloseTo(0.2, 6)
+    expect(a.size[1]).toBeCloseTo(0.2, 6)
     expect(a.cell).toBe(0)
+  })
+
+  test('the tail cell follows its own curve', () => {
+    const a = appearance(glow({ rows: 2, columns: 2, tailCell: { times: [0, 1], values: [1, 3] } }), particle({ age: 1.25 }))
+    expect(a.tailCell).toBe(3)
+  })
+})
+
+const particle = (over: Partial<Particle> = {}): Particle =>
+  ({ pos: [0, 0, 0], vel: [0, 2, 0], age: 0.5, life: 1.25, size: [1, 1], seed: 0, spin0: 0, spin: 0, ...over })
+
+describe('quads (spell casts spec, Step 4)', () => {
+  test('flag 0x20000 draws a head, 0x40000 a tail, both draws both; neither draws a head', () => {
+    expect(quadKinds(glow({ flags: 0x20000 }))).toEqual(['head'])
+    expect(quadKinds(glow({ flags: 0x40000 }))).toEqual(['tail'])
+    expect(quadKinds(glow({ flags: 0x60000 }))).toEqual(['head', 'tail'])
+    expect(quadKinds(glow({ flags: 0 }))).toEqual(['head'])
+  })
+
+  test('a tail runs back from the particle along its velocity for tailLength seconds', () => {
+    expect(tailVector(glow({ tailLength: 0.25 }), particle())).toEqual([-0, -0.5, -0])
+  })
+
+  test('with ClampTail (0x400) a young particle has a tail no longer than its age', () => {
+    expect(tailVector(glow({ flags: 0x400, tailLength: 1 }), particle({ age: 0.1 }))[1]).toBeCloseTo(-0.2)
+    expect(tailVector(glow({ flags: 0x400, tailLength: 0.05 }), particle({ age: 0.1 }))[1]).toBeCloseTo(-0.1)
+  })
+
+  test('spin turns the head by its base angle plus spin times age', () => {
+    expect(spinAngle(glow(), particle({ spin0: 0.5, spin: 2, age: 0.25 }))).toBeCloseTo(1)
+  })
+
+  test('with flag 0x200 particles with an odd seed spin the other way', () => {
+    const e = glow({ flags: 0x200 })
+    expect(spinAngle(e, particle({ spin0: 0.5, spin: 2, age: 0.25, seed: 3 }))).toBeCloseTo(-1)
+    expect(spinAngle(e, particle({ spin0: 0.5, spin: 2, age: 0.25, seed: 4 }))).toBeCloseTo(1)
+  })
+
+  test('spawn draws the spin from its base and variation', () => {
+    const p = spawn(glow({ baseSpin: 1, baseSpinVariation: 0, spin: 3, spinVariation: 0 }), 0, rng(1))
+    expect([p.spin0, p.spin]).toEqual([1, 3])
+    const varied = spawn(glow({ baseSpin: 1, baseSpinVariation: 0.5, spin: 0, spinVariation: 0 }), 0, rng(1)).spin0
+    expect(Math.abs(varied - 1)).toBeLessThanOrEqual(0.5)
+  })
+
+  test('one size factor scales both axes; with 0x80000 each axis has its own', () => {
+    const one = spawn(glow({ scaleVariation: [0.5, 0.5] }), 0, rng(3)).size
+    expect(one[0]).toBe(one[1])
+    const two = spawn(glow({ flags: 0x80000, scaleVariation: [0.5, 0.5] }), 0, rng(3)).size
+    expect(two[0]).not.toBe(two[1])
   })
 })

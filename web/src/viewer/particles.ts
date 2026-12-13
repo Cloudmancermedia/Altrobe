@@ -11,8 +11,13 @@
 //
 // Particles live in the emitter's space (a child of its bone), so they follow the bone, except a
 // world-space emitter's (flag 0x10): `place` moves each to world space at birth, so a flying missile
-// leaves its trail behind (particle-mesh.ts). Not simulated: spin, twinkle, tails, squirt bursts, wind
-// and model particles.
+// leaves its trail behind (particle-mesh.ts).
+//
+// Each particle draws a head quad (flag 0x20000), a tail quad (0x40000) or both, as in
+// WebWowViewerCpp's particleEmitter.cpp: the head turns by its spin, the tail runs back from the
+// particle along its velocity for tailLength seconds (no longer than its age with flag 0x400). Not
+// simulated: twinkle, squirt bursts, wind, model particles, and the emitter-facing (0x1000) and
+// velocity-facing (0x4) head orientations: every head faces the camera.
 
 import type { ParticleCurve, ParticleEmitterMeta, ParticleTrack } from '../api/types'
 
@@ -21,7 +26,19 @@ export const MAX_PARTICLES = 256
 /** Fixed step for simulateTo, in seconds. */
 const STEP = 1 / 30
 
-export interface Particle { pos: number[]; vel: number[]; age: number; life: number; sizeFactor: number }
+export interface Particle {
+  pos: number[]
+  vel: number[]
+  age: number
+  life: number
+  /** Size variation factors for the quad's x and y. */
+  size: number[]
+  /** A random integer; an odd one spins backwards under flag 0x200. */
+  seed: number
+  /** Spin angle at birth (radians) and spin speed (radians a second). */
+  spin0: number
+  spin: number
+}
 
 export interface EmitterState {
   emitter: ParticleEmitterMeta
@@ -110,13 +127,44 @@ export function spawn(e: ParticleEmitterMeta, tMs: number, random: () => number)
   }
   const speed = one(e, 'emissionSpeed', tMs) * (1 + one(e, 'speedVariation', tMs) * signed(random))
   const life = Math.max(one(e, 'lifespan', tMs, 1) + e.lifespanVariation * signed(random), 0.01)
+  const sx = Math.max(1 + (e.scaleVariation[0] ?? 0) * signed(random), 0)
+  // UnscaledSizeVariation (0x80000) varies y on its own; otherwise one factor scales both axes.
+  const sy = e.flags & UNSCALED_SIZE_VARIATION ? Math.max(1 + (e.scaleVariation[1] ?? 0) * signed(random), 0) : sx
+  const vary = (base = 0, variation = 0) => (variation ? base + signed(random) * variation : base)
   return {
     pos: toGltf(pos),
     vel: toGltf(dir.map((x) => x * speed)),
     age: 0,
     life,
-    sizeFactor: Math.max(1 + (e.scaleVariation[0] ?? 0) * signed(random), 0),
+    size: [sx, sy],
+    seed: Math.floor(random() * 0x10000),
+    spin0: vary(e.baseSpin, e.baseSpinVariation),
+    spin: vary(e.spin, e.spinVariation),
   }
+}
+
+const HEAD = 0x20000, TAIL = 0x40000, CLAMP_TAIL = 0x400, NEGATE_SPIN = 0x200, UNSCALED_SIZE_VARIATION = 0x80000
+
+export type QuadKind = 'head' | 'tail'
+
+/** The quads each particle draws. Every emitter in the game sets one flag or both. */
+export function quadKinds(e: ParticleEmitterMeta): QuadKind[] {
+  const kinds: QuadKind[] = []
+  if (e.flags & HEAD || !(e.flags & TAIL)) kinds.push('head')
+  if (e.flags & TAIL) kinds.push('tail')
+  return kinds
+}
+
+/** From the particle back to its tail's tip: -velocity times tailLength (at most its age with ClampTail). */
+export function tailVector(e: ParticleEmitterMeta, p: Particle): number[] {
+  const seconds = e.flags & CLAMP_TAIL ? Math.min(p.age, e.tailLength ?? 0) : (e.tailLength ?? 0)
+  return p.vel.map((v) => -v * seconds)
+}
+
+/** The head's angle in radians: its birth angle plus spin times age, backwards for odd seeds under 0x200. */
+export function spinAngle(e: ParticleEmitterMeta, p: Particle): number {
+  const theta = p.spin0 + p.spin * p.age
+  return e.flags & NEGATE_SPIN && p.seed & 1 ? -theta : theta
 }
 
 export function createState(emitter: ParticleEmitterMeta, seed: number): EmitterState {
@@ -168,13 +216,15 @@ export function simulateTo(emitter: ParticleEmitterMeta, seed: number, t: number
   return s
 }
 
-/** Colour (0-1), alpha, half-size in model units, and atlas cell for one particle. */
+/** Colour (0-1), alpha, half-size (x, y) in model units, and the head's and tail's atlas cells for one particle. */
 export function appearance(e: ParticleEmitterMeta, p: Particle) {
   const f = Math.min(p.age / p.life, 1)
+  const scale = sampleCurve(e.scale, f, [1, 1])
   return {
     color: sampleCurve(e.color, f, [1, 1, 1]),
     alpha: sampleCurve(e.alpha, f, [1])[0],
-    size: sampleCurve(e.scale, f, [1, 1])[0] * p.sizeFactor,
+    size: [scale[0] * p.size[0], (scale[1] ?? scale[0]) * p.size[1]],
     cell: Math.round(sampleCurve(e.headCell, f, [0])[0]),
+    tailCell: Math.round(sampleCurve(e.tailCell, f, [0])[0]),
   }
 }

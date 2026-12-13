@@ -19,14 +19,14 @@ describe('particle mesh', () => {
     m.setTime(2)
     const want = simulateTo(emitter(), 7, 2).particles
     const geo = m.object.geometry
-    expect(geo.drawRange.count).toBe(want.length)
-    expect(Array.from(geo.getAttribute('position').array.slice(0, 3))).toEqual(want[0].pos.map(Math.fround))
+    expect(geo.instanceCount).toBe(want.length)
+    expect(Array.from(geo.getAttribute('iCenter').array.slice(0, 3))).toEqual(want[0].pos.map(Math.fround))
     expect(m.object.position.toArray()).toEqual([0, 0.1, 0])
     m.dispose()
   })
 
   test('a world-space emitter (flag 0x10) leaves its particles where they were born as it moves on; a local one carries them', () => {
-    const x = (m: ReturnType<typeof createParticleMesh>) => m.object.geometry.getAttribute('position').getX(0)
+    const x = (m: ReturnType<typeof createParticleMesh>) => m.object.geometry.getAttribute('iCenter').getX(0)
     const run = (flags: number) => {
       const holder = new THREE.Group()
       const m = createParticleMesh({ ...emitter(), flags }, null, 7)
@@ -46,7 +46,20 @@ describe('particle mesh', () => {
   test('advances on update and keeps drawing', () => {
     const m = createParticleMesh(emitter(), null, 7)
     m.update(0.5)
-    expect(m.object.geometry.drawRange.count).toBe(4)
+    expect(m.object.geometry.instanceCount).toBe(4)
+    m.dispose()
+  })
+
+  test('a head and tail emitter draws two quads per particle: the head, then its tail back along the velocity', () => {
+    const m = createParticleMesh({ ...emitter(), flags: 0x60000, tailLength: 0.5 }, null, 7)
+    m.setTime(2)
+    const want = simulateTo(emitter(), 7, 2).particles
+    const geo = m.object.geometry
+    expect(geo.instanceCount).toBe(want.length * 2)
+    const kind = geo.getAttribute('iKind')
+    expect([kind.getX(0), kind.getX(1)]).toEqual([0, 1])
+    const tail = geo.getAttribute('iTail')
+    expect(tail.getY(1)).toBeCloseTo(-want[0].vel[1] * 0.5, 5)
     m.dispose()
   })
 

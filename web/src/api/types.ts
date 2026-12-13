@@ -364,7 +364,15 @@ export interface ParticleEmitterMeta {
   scale?: ParticleCurve | null
   scaleVariation: number[]
   headCell?: ParticleCurve | null
+  tailCell?: ParticleCurve | null
+  /** Seconds of travel a tail spans. */
+  tailLength?: number
   drag: number
+  /** Radians, and radians a second. */
+  baseSpin?: number
+  baseSpinVariation?: number
+  spin?: number
+  spinVariation?: number
 }
 
 /** An M2 ribbon emitter: a trail laid behind a bone (M2Ribbons.cs). Tracks are keyed in milliseconds. */
