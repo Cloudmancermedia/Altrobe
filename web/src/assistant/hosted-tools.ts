@@ -149,11 +149,9 @@ export function createHostedTools(deps: ToolDeps): (name: string, input: Input, 
       forCommand()
       freshStart = fresh
       if (fresh) {
-        // clear_all isn't on the remote command channel; it takes off the gear, the animation and the
-        // side-by-side characters. It leaves the mount, as the Clear all button does, so a new look
-        // gets off it here.
+        // clear_all isn't on the remote command channel; it takes off the gear, the animation, the
+        // mount and the side-by-side characters.
         deps.cmd.clear_all()
-        deps.cmd.set_mount(null)
         await deps.settle?.()
       }
       // The races come with it: the model called list_characters for their IDs on most commands.

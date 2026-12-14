@@ -190,9 +190,9 @@ export const transitions = {
     return { look: next }
   },
 
-  /** Takes everything off, stops the animation and removes the side-by-side characters. The character and its customizations stay. */
+  /** Takes everything off, stops the animation, gets off the mount and removes the side-by-side characters. The character and its customizations stay. */
   clearAll(look: Look): Result {
-    return { look: { ...look, items: {}, hide: [], anim: undefined, compare: [] } }
+    return { look: { ...look, items: {}, hide: [], anim: undefined, mount: undefined, compare: [] } }
   },
 
   /**

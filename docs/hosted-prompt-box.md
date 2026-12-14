@@ -140,7 +140,7 @@ The API defines the tools and the instructions; the website runs the tools. Name
 
 | Tool | Input | Runs on |
 | --- | --- | --- |
-| `start` | `new_look` | with `new_look`, `commands.clear_all` and off the mount; then the races and `get_look`. Offered on the first step only |
+| `start` | `new_look` | with `new_look`, `commands.clear_all`; then the races and `get_look`. Offered on the first step only |
 | `search_items` | `query`, `slot`, `quality`, `min_level`, `max_level`, `armor`, `weapon`, `hands`, `new_in_forever`, `limit` | the static catalog |
 | `search_sets` | `query`, `limit` | the static sets |
 | `equip_set` | `setId`, or `class` and `tier`; `replace` | the set's pieces, then `equip_items` |
