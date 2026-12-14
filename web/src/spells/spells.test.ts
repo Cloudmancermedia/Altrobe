@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'vitest'
 import type { AnimationInfo, SpellInfo, SpellKit, SpellMissile } from '../api/types'
-import { castForm, chainTimelines, HIT_MS, RELEASE_MS, segmentAt, spellTimeline, TARGET_YARDS, timelineClips, type TimelineOptions } from './spells'
+import { canCastIn, castForm, chainForm, chainTimelines, HIT_MS, RELEASE_MS, segmentAt, spellTimeline, TARGET_YARDS, timelineClips, type TimelineOptions } from './spells'
 
 const model = (fileDataId: number, attachment: number) => ({ fileDataId, attachment, scale: 1, offset: [0, 0, 0], rotation: [0, 0, 0] })
 const kit = (start: number, target: number, anim: number | null, ...models: ReturnType<typeof model>[]): SpellKit =>
@@ -187,6 +187,29 @@ describe('castForm', () => {
 
   test('without a spell the chosen form stays', () => {
     expect(castForm(undefined, 'travel')).toBe('travel')
+  })
+})
+
+describe('canCastIn and chainForm: the form a druid spell is cast in', () => {
+  const shred = spell([], 0, 0, { forms: ['cat'], needsForm: true })
+  const wrath = spell([], 0, 0, { forms: ['moonkin'] })
+  const healingTouch = spell([], 0, 0)
+  const catForm = spell([], 0, 0, { shiftsTo: 'cat' })
+
+  test('a spell is cast in caster form unless it needs one, and in each form it lists', () => {
+    expect([undefined, 'cat', 'moonkin'].map((f) => canCastIn(wrath, f))).toEqual([true, false, true])
+    expect([undefined, 'cat', 'moonkin'].map((f) => canCastIn(shred, f))).toEqual([false, true, false])
+    expect([undefined, 'cat', 'moonkin'].map((f) => canCastIn(healingTouch, f))).toEqual([true, false, false])
+  })
+
+  test('the spell\'s own form wins when its first spell can be cast in it; else the chosen form\'s rule', () => {
+    expect(chainForm([wrath], undefined, 'moonkin')).toBe('moonkin')
+    expect(chainForm([wrath], 'moonkin', 'caster')).toBeUndefined()
+    expect(chainForm([healingTouch], undefined, 'moonkin')).toBeUndefined()
+    expect(chainForm([shred], undefined, undefined)).toBe('cat')
+    expect(chainForm([wrath], 'moonkin', undefined)).toBe('moonkin')
+    expect(chainForm([catForm, shred], undefined, 'caster')).toBe('cat')
+    expect(chainForm([], 'bear', 'cat')).toBe('bear')
   })
 })
 

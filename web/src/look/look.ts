@@ -43,6 +43,9 @@ export const MAX_GUILD = 24
 export const MAX_LEVEL = 60
 export const FORMS = ['cat', 'bear', 'travel', 'moonkin'] as const
 export type Form = (typeof FORMS)[number]
+/** The forms a druid casts spells in: caster, or a form that has abilities (travel has none). */
+export const SPELL_FORMS = ['caster', 'cat', 'bear', 'moonkin'] as const
+export type SpellForm = (typeof SPELL_FORMS)[number]
 
 /** Who the character is: shown over its head and in its tooltip. Every field is optional. */
 export interface Identity {
@@ -101,6 +104,8 @@ export interface Look {
    * (Phase 3 — Spell Casts Spec). In JSON one spell is a plain ID and a chain is a list.
    */
   spell?: number[]
+  /** The druid form the spells are cast in, as picked from the Spell list's form groups; absent, the form follows `form`. */
+  spellForm?: SpellForm
   identity?: Identity
   /** Weapons put away. */
   sheathed?: boolean
@@ -177,6 +182,8 @@ export function normalizeLook(input: unknown, { characters }: { characters?: Kno
   } else if (input.anim !== undefined) notices.push(`dropped animation ${JSON.stringify(input.anim)}: not a name`)
   const spells = readSpells(input.spell, notices)
   if (spells.length) look.spell = spells
+  if (SPELL_FORMS.includes(input.spellForm as SpellForm)) { if (spells.length) look.spellForm = input.spellForm as SpellForm }
+  else if (input.spellForm !== undefined) notices.push(`dropped spellForm ${JSON.stringify(input.spellForm)}: not caster, cat, bear or moonkin`)
   if (input.sheathed === true) look.sheathed = true
   else if (input.sheathed !== undefined && input.sheathed !== false) notices.push(`dropped sheathed ${JSON.stringify(input.sheathed)}: not true or false`)
   if (input.sheatheOnBack === true) look.sheatheOnBack = true
@@ -310,6 +317,7 @@ export function canonicalLook(look: Look, { defaults = {} }: { defaults?: Record
   if (look.cam?.view && look.cam.view !== 'front') out.cam = { view: look.cam.view }
   if (look.anim && look.anim !== 'Stand') out.anim = look.anim
   if (look.spell?.length) out.spell = look.spell.length === 1 ? look.spell[0] : [...look.spell]
+  if (look.spell?.length && look.spellForm) out.spellForm = look.spellForm
   // A form has no customizations; its outfit stays, since side-by-side characters may wear it.
   if (Object.keys(custom).length && !look.form) out.custom = custom
   if (look.form) out.form = look.form

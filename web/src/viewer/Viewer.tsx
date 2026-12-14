@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState } from 'react'
 import { animUrl, getSpells, modelUrl, textureUrl } from '../api/client'
-import { castForm } from '../spells/spells'
+import { canCastIn, chainForm } from '../spells/spells'
 import type { ResolvedItem, SpellInfo } from '../api/types'
-import type { Look, View } from '../look/look'
+import type { Look, SpellForm, View } from '../look/look'
 import { buildCharacter, type AssetUrls } from './character'
 import { prepareCharacter, type CharacterSpec } from './prepare'
 import { tooltipClass, type TooltipMode } from './tooltip'
@@ -24,6 +24,8 @@ export interface ViewerCell {
   anim?: string
   /** Spells (any rank's ID) this character casts in order in place of `anim` (Phase 3 — Spell Casts Spec). */
   spell?: number[]
+  /** The druid form the spells are cast in (the look's `spellForm`). */
+  spellForm?: SpellForm
   /** Turning slowly; when it stops, the view goes back to the look's camera view. */
   autoRotate?: boolean
   /** The nameplate over the head and the tooltip lines (the first is the name). */
@@ -109,7 +111,7 @@ function StageCell({ stage, cell, count, look, itemSpeed, onNotices, onResolved,
   // Only what changes the dressed result; camera moves do not rebuild the character.
   const worn = cell.outfit ?? look
   const custom = cell.main ? look.custom : cell.custom ?? {}
-  const outfitKey = JSON.stringify([worn.items, worn.hide, custom, cell.main ? look.build : null, cell.anim ?? null, cell.spell ?? null, cell.sheathed ?? false, cell.sheatheOnBack ?? false])
+  const outfitKey = JSON.stringify([worn.items, worn.hide, custom, cell.main ? look.build : null, cell.anim ?? null, cell.spell ?? null, cell.spellForm ?? null, cell.sheathed ?? false, cell.sheatheOnBack ?? false])
   const loadKey = `${specKey}|${outfitKey}|${itemSpeed}`
   const state = done?.key === loadKey ? done.state : 'loading'
 
@@ -128,10 +130,9 @@ function StageCell({ stage, cell, count, look, itemSpeed, onNotices, onResolved,
         if (info) infos.push(info)
         else animNotices.push(`spell ${id} is not in this build's spell list`)
       }
-      const form = infos.length ? castForm(infos[0], cell.spec.form) : cell.spec.form
+      const form = chainForm(infos, cell.spec.form, cell.spellForm)
       for (const info of infos.slice(1)) {
-        const own = castForm(info, cell.spec.form)
-        if (own !== form) animNotices.push(`${info.name} is cast ${own ? `in ${own} form` : 'in caster form'}; this chain shows ${form ? `${form} form` : 'caster form'}`)
+        if (!canCastIn(info, form)) animNotices.push(`${info.name} can't be cast in ${form ?? 'caster'} form; this chain shows ${form ?? 'caster'} form`)
       }
       const spec = infos.length ? { ...cell.spec, form } : cell.spec
       if (cancelled) return

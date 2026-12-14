@@ -454,6 +454,13 @@ describe('spells', () => {
     expect(transitions.setSpell({ ...base, spell: [133] }, [])).toEqual({ look: base })
     expect(transitions.setSpell(base, [-4])).toHaveProperty('error')
   })
+  test('a spell can carry the form it is cast in; none, or an animation, clears it', () => {
+    expect(transitions.setSpell(base, [5176], 'moonkin')).toEqual({ look: { ...base, spell: [5176], spellForm: 'moonkin' } })
+    expect(transitions.setSpell({ ...base, spell: [5176], spellForm: 'moonkin' }, [5176])).toEqual({ look: { ...base, spell: [5176] } })
+    expect(transitions.setSpell({ ...base, spell: [5176], spellForm: 'moonkin' }, null, 'moonkin')).toEqual({ look: base })
+    expect(transitions.setAnimation({ ...base, spell: [5176], spellForm: 'moonkin' }, 'Run', [])).toEqual({ look: { ...base, anim: 'Run' } })
+    expect(transitions.setSpell(base, [5176], 'travel' as never)).toHaveProperty('error')
+  })
   test('a chain casts its spells in order, up to five (Step 2)', () => {
     expect(transitions.setSpell(base, [116, 133, 122])).toEqual({ look: { ...base, spell: [116, 133, 122] } })
     expect(transitions.setSpell(base, [1, 2, 3, 4, 5, 6])).toHaveProperty('error')

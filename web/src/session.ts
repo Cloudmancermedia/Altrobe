@@ -5,7 +5,7 @@
 import type { ModelSet } from './api/types'
 import type { CompareInput, Commands } from './commands'
 import { characterLabel } from './labels'
-import type { Look, View } from './look/look'
+import type { Look, SpellForm, View } from './look/look'
 import { setNotices, type AppState, type Store } from './store'
 
 /** Close code the server uses when a newer tab takes over (TabSession.Replaced). */
@@ -27,6 +27,7 @@ export function describeLook(s: AppState, full = true) {
     view: look.cam.view,
     animation: look.anim ?? 'Stand',
     ...(look.spell?.length ? { spell: look.spell.length === 1 ? look.spell[0] : look.spell } : {}),
+    ...(look.spell?.length && look.spellForm ? { spellForm: look.spellForm } : {}),
     compare: look.compare.map((c) => ({
       character: characterLabel(s.characters, c.race, c.sex, c.models),
       ...(c.label ? { label: c.label } : {}),
@@ -84,7 +85,9 @@ export async function runRemoteCommand(cmd: Commands, store: Store<AppState>, co
     set_view: () => cmd.set_view(str(args, 'view') as View),
     set_animation: () => cmd.set_animation(str(args, 'name')),
     // A chain in `spellIds`; `spellId`, one spell, is what servers before chains send.
-    set_spell: () => cmd.set_spell(Array.isArray(args.spellIds) ? args.spellIds as number[] : args.spellId === null || args.spellId === undefined ? null : [num(args, 'spellId')]),
+    set_spell: () => cmd.set_spell(
+      Array.isArray(args.spellIds) ? args.spellIds as number[] : args.spellId === null || args.spellId === undefined ? null : [num(args, 'spellId')],
+      (args.form ?? undefined) as SpellForm | undefined),
   }
   if (command === 'get_look') {
     await settle?.()

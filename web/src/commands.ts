@@ -5,8 +5,8 @@
 import type { AnimationInfo, CharactersResponse, CustomizationOption, ItemSearchQuery, ItemSearchResult, ModelSet, TitleInfo } from './api/types'
 import { describeCharacter, identitySummary, wornSets, type DescribeSet } from './identity/describe'
 import {
-  FORMS, MAX_COMPARE, MAX_LABEL, MAX_SPELLS, MODEL_SETS, VIEWS, canonicalLook, normalizeLook, readIdentity, shareUrl,
-  type CompareCharacter, type Form, type Identity, type Look, type View,
+  FORMS, MAX_COMPARE, MAX_LABEL, MAX_SPELLS, MODEL_SETS, SPELL_FORMS, VIEWS, canonicalLook, normalizeLook, readIdentity, shareUrl,
+  type CompareCharacter, type Form, type Identity, type Look, type SpellForm, type View,
 } from './look/look'
 import { randomCustomization } from './viewer/customize'
 import { isSlotName, type SlotName } from './viewer/dress'
@@ -412,20 +412,24 @@ export const transitions = {
     if (!found) return { error: `no animation "${wanted}" for this character; list_animations shows what it has` }
     const next = { ...look }
     delete next.spell
+    delete next.spellForm
     if (found.name.toLowerCase() === 'stand') delete next.anim
     else next.anim = found.name
     return { look: next }
   },
 
   /** Every character casts these spells (spell IDs) in order in place of an animation; null or none stops casting. */
-  setSpell(look: Look, spellIds: number[] | null): Result {
+  setSpell(look: Look, spellIds: number[] | null, form?: SpellForm): Result {
     const ids = spellIds ?? []
     if (!Array.isArray(ids) || !ids.every((id) => Number.isInteger(id) && id > 0)) return { error: 'cast_spell needs spell IDs' }
     if (ids.length > MAX_SPELLS) return { error: `a chain casts at most ${MAX_SPELLS} spells` }
+    if (form !== undefined && !SPELL_FORMS.includes(form)) return { error: `a spell is cast in caster, cat, bear or moonkin form, not "${String(form)}"` }
     const next = { ...look }
     delete next.anim
     delete next.spell
+    delete next.spellForm
     if (ids.length) next.spell = [...ids]
+    if (ids.length && form) next.spellForm = form
     return { look: next }
   },
 
@@ -516,7 +520,7 @@ export function createCommands({ store, searchItems, appUrl, titles, searchSets,
     set_sheathe_on_back: (onBack: boolean) => apply(transitions.setSheatheOnBack(look(), onBack)),
     set_identity: (change: Parameters<typeof transitions.setIdentity>[1]) => apply(transitions.setIdentity(look(), change)),
     set_animation: (name: string) => apply(transitions.setAnimation(look(), name, store.get().animations)),
-    set_spell: (spellIds: number[] | null) => apply(transitions.setSpell(look(), spellIds)),
+    set_spell: (spellIds: number[] | null, form?: SpellForm) => apply(transitions.setSpell(look(), spellIds, form)),
     /** Replaces the whole look, e.g. from a saved file. Returns the notices from reading it. */
     open_look: (input: unknown): { look: Look | null; notices: string[] } => {
       const r = normalizeLook(input, { characters: characters()?.races.flatMap((x) => x.sexes.map((s) => ({ race: x.race, sex: s.sex }))) })

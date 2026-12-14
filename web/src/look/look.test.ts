@@ -312,6 +312,18 @@ test('a spell is a positive spell ID, carried by the share link; anything else i
   expect(bad.notices.join()).toContain('dropped spell')
 })
 
+test('a spell\'s form goes with it: caster, cat, bear or moonkin, and only with a spell', () => {
+  const r = normalizeLook({ ...outfitA, spell: 5176, spellForm: 'moonkin' })
+  expect(r.look!.spellForm).toBe('moonkin')
+  expect(JSON.parse(canonicalJSON(r.look!)).spellForm).toBe('moonkin')
+  expect(normalizeLook({ ...outfitA, spell: 5176, spellForm: 'caster' }).look!.spellForm).toBe('caster')
+  const bad = normalizeLook({ ...outfitA, spell: 5176, spellForm: 'travel' })
+  expect(bad.look!.spellForm).toBeUndefined()
+  expect(bad.notices.join()).toContain('dropped spellForm')
+  expect(normalizeLook({ ...outfitA, spellForm: 'cat' }).look!.spellForm).toBeUndefined()
+  expect(JSON.parse(canonicalJSON({ ...r.look!, spell: undefined }))).not.toHaveProperty('spellForm')
+})
+
 test('a chain of spells is a list, cast in order; one spell stays a plain ID in the link (Step 2)', () => {
   const r = normalizeLook({ ...outfitA, spell: [116, 133, 122] })
   expect(r.look!.spell).toEqual([116, 133, 122])

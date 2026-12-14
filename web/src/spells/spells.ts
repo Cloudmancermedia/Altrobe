@@ -180,6 +180,24 @@ export function segmentAt(timeline: Timeline, ms: number): { index: number; loca
   return { index, localMs: t - timeline.segments[index].from }
 }
 
+/** Whether `spell` can be cast in `form` (undefined: caster form). */
+export function canCastIn(spell: SpellInfo, form: string | undefined): boolean {
+  return form === undefined ? !spell.needsForm : spell.forms.includes(form)
+}
+
+/**
+ * The druid form a chain is cast in: a shapeshift first shows its form; else the form picked with the
+ * spell ('caster' or a form) when the first spell can be cast in it; else castForm's rule for the
+ * character's chosen form. One body shows the whole chain.
+ */
+export function chainForm<F extends string>(spells: SpellInfo[], form: F | undefined, spellForm: F | 'caster' | undefined): F | undefined {
+  if (!spells.length) return form
+  if (spells[0].shiftsTo) return spells[0].shiftsTo as F
+  const picked = spellForm === 'caster' ? undefined : spellForm
+  if (spellForm !== undefined && canCastIn(spells[0], picked)) return picked
+  return castForm(spells[0], form)
+}
+
 /**
  * The druid form a character shows while casting `spell`, given the form chosen in the look: a shapeshift
  * shows the form it turns into, an ability that needs a form shows one (the chosen one when it can), and

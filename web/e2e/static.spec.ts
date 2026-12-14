@@ -649,3 +649,25 @@ test('a druid ability casts in its form: Claw shows the cat, and no spell brings
   await spell.selectOption({ label: 'No spell' })
   await settled(page, 1, (h: Hooks) => h.drawn(0).layerFiles.length > 0)
 })
+
+test('a druid spell casts in the form it was picked under, and the next in a chain lists only what that form casts', async ({ page }) => {
+  await openApp(page)
+  await page.getByLabel('Race').selectOption('6')
+  await settled(page, 1)
+  const spell = page.getByLabel('Spell', { exact: true })
+  // Wrath is listed under Caster form and Moonkin form; Shred only under Cat form.
+  await expect(spell.locator('optgroup[label="Druid · Moonkin form"] option', { hasText: /^Wrath$/ })).toHaveCount(1)
+  await expect(spell.locator('optgroup[label="Druid · Caster form"] option', { hasText: /^Wrath$/ })).toHaveCount(1)
+  await expect(spell.locator('optgroup[label$="form"] option', { hasText: /^Shred$/ })).toHaveCount(1)
+  await spell.selectOption('5176:moonkin')
+  await settled(page, 1, (h: Hooks) => h.drawn(0).layerFiles.length === 0)
+  expect(await call(page, (h) => h.commands.get_look())).toMatchObject({ spell: 5176, spellForm: 'moonkin' })
+  // The next spell lists only what a moonkin casts: Starfire, not Healing Touch or Shred.
+  const then = page.locator('#spell1')
+  await expect(then.locator('option', { hasText: /^Starfire$/ })).toHaveCount(1)
+  await expect(then.locator('option', { hasText: /^(Healing Touch|Shred)$/ })).toHaveCount(0)
+  // The same Wrath from Caster form shows the caster.
+  await spell.selectOption('5176:caster')
+  await settled(page, 1, (h: Hooks) => h.drawn(0).layerFiles.length > 0)
+  await expect(page.locator('.notices')).not.toContainText('Wrath')
+})

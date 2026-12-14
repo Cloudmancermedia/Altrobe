@@ -117,6 +117,12 @@ describe('runRemoteCommand', () => {
     expect((await run('get_look')).result).not.toHaveProperty('spell')
   })
 
+  test('set_spell takes the form the spell is cast in', async () => {
+    const { run } = setup()
+    expect((await run('set_spell', { spellIds: [5176], form: 'moonkin' })).ok).toBe(true)
+    expect((await run('get_look')).result).toMatchObject({ spell: 5176, spellForm: 'moonkin' })
+  })
+
   test('set_spell casts a chain in order from spellIds (Step 2)', async () => {
     const { run } = setup()
     expect((await run('set_spell', { spellIds: [116, 133, 122] })).ok).toBe(true)
