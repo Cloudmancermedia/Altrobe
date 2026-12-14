@@ -117,6 +117,14 @@ describe('runRemoteCommand', () => {
     expect((await run('get_look')).result).not.toHaveProperty('spell')
   })
 
+  test('set_spell casts a chain in order from spellIds (Step 2)', async () => {
+    const { run } = setup()
+    expect((await run('set_spell', { spellIds: [116, 133, 122] })).ok).toBe(true)
+    expect((await run('get_look')).result).toMatchObject({ spell: [116, 133, 122] })
+    expect((await run('set_spell', { spellIds: [] })).ok).toBe(true)
+    expect((await run('get_look')).result).not.toHaveProperty('spell')
+  })
+
   test('share_link returns a link', async () => {
     const { run } = setup()
     const r = await run('share_link')

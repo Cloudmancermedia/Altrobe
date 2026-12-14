@@ -305,11 +305,26 @@ describe('preview links', () => {
 
 test('a spell is a positive spell ID, carried by the share link; anything else is dropped with a notice', () => {
   const r = normalizeLook({ ...outfitA, spell: 133 })
-  expect(r.look!.spell).toBe(133)
+  expect(r.look!.spell).toEqual([133])
   expect(JSON.parse(canonicalJSON(r.look!)).spell).toBe(133)
   const bad = normalizeLook({ ...outfitA, spell: 'Fireball' })
   expect(bad.look!.spell).toBeUndefined()
   expect(bad.notices.join()).toContain('dropped spell')
+})
+
+test('a chain of spells is a list, cast in order; one spell stays a plain ID in the link (Step 2)', () => {
+  const r = normalizeLook({ ...outfitA, spell: [116, 133, 122] })
+  expect(r.look!.spell).toEqual([116, 133, 122])
+  expect(JSON.parse(canonicalJSON(r.look!)).spell).toEqual([116, 133, 122])
+  expect(JSON.parse(canonicalJSON({ ...r.look!, spell: [133] })).spell).toBe(133)
+  expect(JSON.parse(canonicalJSON({ ...r.look!, spell: [] }))).not.toHaveProperty('spell')
+  const some = normalizeLook({ ...outfitA, spell: [116, 'Fireball', -1, 122] })
+  expect(some.look!.spell).toEqual([116, 122])
+  expect(some.notices.join()).toContain('dropped spell "Fireball"')
+  expect(normalizeLook({ ...outfitA, spell: [] }).look!.spell).toBeUndefined()
+  const long = normalizeLook({ ...outfitA, spell: [1, 2, 3, 4, 5, 6, 7] })
+  expect(long.look!.spell).toEqual([1, 2, 3, 4, 5])
+  expect(long.notices.join()).toContain('at most 5 spells')
 })
 
 describe('links shared before side-by-side names and animations', () => {

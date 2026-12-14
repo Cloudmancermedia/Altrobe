@@ -1,6 +1,7 @@
 using System.ComponentModel;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using System.Text.RegularExpressions;
 using Altrobe.Core.Catalog;
 using Altrobe.Core.Spells;
 using ModelContextProtocol;
@@ -292,16 +293,33 @@ public sealed class McpTools(AppState state, TabSession tab)
         Tab("set_animation", new() { ["name"] = name }, ct);
 
     [McpServerTool(Name = "cast_spell")]
-    [Description("World of Warcraft: Forever dressing room (Altrobe). Every character casts a spell over and over with its effects, such as Fireball, Shadow Bolt or Claw. Each class has its abilities, and a druid's cast in their form; an empty name stops casting.")]
-    public Task<string> CastSpell([Description("Spell name (any rank's name) or spell ID; empty to stop")] string spell, [Description("Class ID, when the name alone is not enough")] int? classId, CancellationToken ct)
+    [Description("World of Warcraft: Forever dressing room (Altrobe). Every character casts a spell over and over with its effects, such as Fireball, Shadow Bolt or Claw, or a chain of up to 5 in order, such as \"Frostbolt, Fireball, then Frost Nova\". Each class has its abilities, and a druid's cast in their form; an empty name stops casting.")]
+    public Task<string> CastSpell([Description("Spell name (any rank's name) or spell ID, or several separated by commas or \"then\"; empty to stop")] string spell, [Description("Class ID, when the name alone is not enough")] int? classId, CancellationToken ct)
     {
         if (string.IsNullOrWhiteSpace(spell)) return Tab("set_spell", new() { ["spellId"] = null }, ct);
-        var spells = Session.Spells.All;
-        var match = int.TryParse(spell.Trim(), out var id)
+        var matches = MatchSpells(Session.Spells.All, spell, classId);
+        // One spell goes as spellId, which tabs from before chains also read.
+        return matches.Count == 1
+            ? Tab("set_spell", new() { ["spellId"] = matches[0].SpellId }, ct)
+            : Tab("set_spell", new() { ["spellIds"] = new JsonArray([.. matches.Select(m => JsonValue.Create(m.SpellId))]) }, ct);
+    }
+
+    /// <summary>The most spells a chain casts, as the web app's look allows.</summary>
+    const int MaxSpells = 5;
+
+    /// <summary>
+    /// The spells <paramref name="text"/> names in order: one name or ID, or several separated by commas or
+    /// "then" ("Frostbolt, Fireball, then Frost Nova"). A whole name that matches wins over splitting it.
+    /// </summary>
+    public static List<SpellInfo> MatchSpells(IReadOnlyCollection<SpellInfo> spells, string text, int? classId)
+    {
+        SpellInfo? Find(string name) => int.TryParse(name, out var id)
             ? spells.FirstOrDefault(s => s.SpellId == id || s.Ranks.Contains(id))
-            : spells.FirstOrDefault(s => string.Equals(s.Name, spell.Trim(), StringComparison.OrdinalIgnoreCase) && (classId is null || s.ClassId == classId));
-        if (match == null) throw new McpException(NoSpell(spells, spell));
-        return Tab("set_spell", new() { ["spellId"] = match.SpellId }, ct);
+            : spells.FirstOrDefault(s => string.Equals(s.Name, name, StringComparison.OrdinalIgnoreCase) && (classId is null || s.ClassId == classId));
+        if (Find(text.Trim()) is { } whole) return [whole];
+        var names = Regex.Split(text, @",|\bthen\b", RegexOptions.IgnoreCase).Select(n => n.Trim()).Where(n => n.Length > 0).ToList();
+        if (names.Count > MaxSpells) throw new McpException($"a chain casts at most {MaxSpells} spells");
+        return [.. names.Select(n => Find(n) ?? throw new McpException(NoSpell(spells, n)))];
     }
 
     /// <summary>The error for a spell name not in the list: the names that contain it, since the list runs to hundreds.</summary>

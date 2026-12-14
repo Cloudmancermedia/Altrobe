@@ -96,8 +96,11 @@ export interface Look {
   compare: CompareCharacter[]
   /** Animation name every character plays (from the base look's list); absent means Stand. */
   anim?: string
-  /** A spell (SpellName ID, any rank) every character casts, in place of `anim` (Phase 3 — Spell Casts Spec). */
-  spell?: number
+  /**
+   * Spells (SpellName IDs, any rank) every character casts in order, round and round, in place of `anim`
+   * (Phase 3 — Spell Casts Spec). In JSON one spell is a plain ID and a chain is a list.
+   */
+  spell?: number[]
   identity?: Identity
   /** Weapons put away. */
   sheathed?: boolean
@@ -121,6 +124,22 @@ export type KnownCharacters = { race: number; sex: number }[]
 const isId = (x: unknown): x is number => Number.isInteger(x) && (x as number) > 0
 const isIdKey = (k: string) => /^[1-9]\d*$/.test(k)
 const isSex = (x: unknown): x is 0 | 1 => x === 0 || x === 1
+
+/** The most spells a chain casts (Step 2). */
+export const MAX_SPELLS = 5
+
+/** A spell ID, or a list of them cast in order; anything else is dropped with a notice. */
+function readSpells(input: unknown, notices: string[]): number[] {
+  if (input === undefined) return []
+  const list = Array.isArray(input) ? input : [input]
+  const ids: number[] = []
+  for (const x of list) {
+    if (isId(x)) ids.push(x)
+    else notices.push(`dropped spell ${JSON.stringify(x)}: not a spell ID`)
+  }
+  if (ids.length > MAX_SPELLS) notices.push(`a chain casts at most ${MAX_SPELLS} spells; dropped the rest`)
+  return ids.slice(0, MAX_SPELLS)
+}
 
 /** A bare look for a character: no items, no customizations. */
 export function emptyLook(race: number, sex: 0 | 1, models: ModelSet = 'hd', build = ''): Look {
@@ -156,8 +175,8 @@ export function normalizeLook(input: unknown, { characters }: { characters?: Kno
     const anim = input.anim.trim().slice(0, 40)
     if (anim && anim !== 'Stand') look.anim = anim
   } else if (input.anim !== undefined) notices.push(`dropped animation ${JSON.stringify(input.anim)}: not a name`)
-  if (Number.isInteger(input.spell) && (input.spell as number) > 0) look.spell = input.spell as number
-  else if (input.spell !== undefined) notices.push(`dropped spell ${JSON.stringify(input.spell)}: not a spell ID`)
+  const spells = readSpells(input.spell, notices)
+  if (spells.length) look.spell = spells
   if (input.sheathed === true) look.sheathed = true
   else if (input.sheathed !== undefined && input.sheathed !== false) notices.push(`dropped sheathed ${JSON.stringify(input.sheathed)}: not true or false`)
   if (input.sheatheOnBack === true) look.sheatheOnBack = true
@@ -290,7 +309,7 @@ export function canonicalLook(look: Look, { defaults = {} }: { defaults?: Record
   const hide = [...new Set(look.hide ?? [])].sort()
   if (look.cam?.view && look.cam.view !== 'front') out.cam = { view: look.cam.view }
   if (look.anim && look.anim !== 'Stand') out.anim = look.anim
-  if (look.spell) out.spell = look.spell
+  if (look.spell?.length) out.spell = look.spell.length === 1 ? look.spell[0] : [...look.spell]
   // A form has no customizations; its outfit stays, since side-by-side characters may wear it.
   if (Object.keys(custom).length && !look.form) out.custom = custom
   if (look.form) out.form = look.form

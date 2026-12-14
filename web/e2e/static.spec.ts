@@ -244,6 +244,38 @@ test('casting a spell plays precast then cast, swapping its effect models, and t
   expect(await call(page, (h) => (h.commands.get_look() as { spell?: number }).spell)).toBeUndefined()
 })
 
+test('a chain casts its spells in order, round and round, and the share link keeps it (Step 2)', async ({ page }) => {
+  await openApp(page)
+  await page.getByLabel('Spell', { exact: true }).selectOption({ label: 'Shadow Bolt' })
+  await page.locator('#spell1').selectOption({ label: 'Arcane Missiles' })
+  await page.locator('#spell2').selectOption({ label: 'Shadow Bolt' })
+  expect(await call(page, (h) => (h.commands.get_look() as { spell?: number[] }).spell)).toEqual([686, 5143, 686])
+  // Segments run on through the chain: Shadow Bolt's precast is segment 0, Arcane Missiles' channel 3,
+  // and the second Shadow Bolt's precast 5. The chain's missiles are numbered the same way: the bolt is
+  // 0, Arcane Missiles' three are 1 to 3.
+  await settled(page, 1, (h: Hooks) => h.nodeWorld(0, 'spell5_0_166807') !== null && h.nodeWorld(0, 'spell_missile_1_165570') !== null)
+  // Step through the cycle for when each first shows.
+  const first = await call(page, (h) => {
+    const seen: Record<string, number> = {}
+    for (let t = 0; t < 20; t += 0.1) {
+      h.setTime(t)
+      for (const name of ['spell0_0_166807', 'spell_missile_0_165891', 'spell_missile_1_165570', 'spell5_0_166807']) {
+        if (seen[name] === undefined && h.shown(0, name)) seen[name] = t
+      }
+    }
+    return seen
+  })
+  expect(first.spell0_0_166807).toBe(0)
+  expect(first.spell_missile_0_165891).toBeGreaterThan(first.spell0_0_166807)
+  expect(first.spell_missile_1_165570).toBeGreaterThan(first.spell_missile_0_165891)
+  expect(first.spell5_0_166807).toBeGreaterThan(first.spell_missile_1_165570)
+  // "No spell" takes that one out of the chain.
+  await page.locator('#spell2').selectOption({ label: 'No spell' })
+  await page.locator('#spell1').selectOption({ label: 'No spell' })
+  expect(await call(page, (h) => (h.commands.get_look() as { spell?: number }).spell)).toBe(686)
+  await expect(page.locator('#spell2')).toHaveCount(0)
+})
+
 test('Arcane Missiles fires a missile each second of its channel, each landing its own hit', async ({ page }) => {
   await openApp(page)
   await page.getByLabel('Spell', { exact: true }).selectOption({ label: 'Arcane Missiles' })

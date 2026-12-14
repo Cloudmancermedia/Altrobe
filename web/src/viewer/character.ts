@@ -8,7 +8,7 @@
 import * as THREE from 'three'
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
 import type { BaseLook, ModelMeta, SpellInfo } from '../api/types'
-import { spellTimeline, TARGET_YARDS, timelineClips } from '../spells/spells'
+import { chainTimelines, spellTimeline, TARGET_YARDS, timelineClips, type Timeline } from '../spells/spells'
 import { compositeLook } from './compositor'
 import { faceCamera, SPHERICAL_BILLBOARD } from './billboard'
 import type { Attachment, Dressed } from './dress'
@@ -40,9 +40,9 @@ export interface CharacterInput {
   itemSpeed?: number
   /** Animation ID to play instead of Stand (0). */
   animId?: number
-  /** A spell to cast round and round in place of `animId` (spells.ts spellTimeline), and the ranged
-   * weapon worn, for a hunter shot. */
-  spell?: { info: SpellInfo; ranged?: 'bow' | 'rifle' }
+  /** Spells to cast in order, round and round, in place of `animId` (spells.ts spellTimeline,
+   * chainTimelines), and the ranged weapon worn, for a hunter shot. */
+  spell?: { infos: SpellInfo[]; ranged?: 'bow' | 'rifle' }
 }
 
 export interface AttachedItem extends Attachment {
@@ -304,15 +304,17 @@ export async function buildCharacter({ baseLook, dressed, assets, itemSpeed = 0.
   const spellClips = new Map<number, THREE.AnimationClip>()
   const segmentModels: THREE.Object3D[][] = []
   const segmentClocks: { mixers: THREE.AnimationMixer[]; emitters: EffectMesh[] }[] = []
-  let timeline: ReturnType<typeof spellTimeline> | null = null
-  if (spell) {
+  let timeline: Timeline | null = null
+  if (spell?.infos.length) {
     const opts = { animations, ranged: spell.ranged }
-    await Promise.all(timelineClips(spell.info, opts).map(async (id) => {
+    const ids = new Set(spell.infos.flatMap((info) => timelineClips(info, opts)))
+    await Promise.all([...ids].map(async (id) => {
       const clips = await loadAnimation(id)
       if (clips[0]) spellClips.set(id, clips[0])
     }))
-    timeline = spellTimeline(spell.info, { ...opts, clipMs: (id) => (spellClips.get(id)?.duration ?? 1) * 1000 })
-    for (const id of timeline.missing) notices.push(`no animation ${id} for ${spell.info.name}; it stands for that part`)
+    const casts = spell.infos.map((info) => spellTimeline(info, { ...opts, clipMs: (id) => (spellClips.get(id)?.duration ?? 1) * 1000 }))
+    casts.forEach((t, i) => { for (const id of t.missing) notices.push(`no animation ${id} for ${spell.infos[i].name}; it stands for that part`) })
+    timeline = chainTimelines(casts)
     await Promise.all(timeline.segments.map(async (seg, si) => {
       segmentModels[si] = []
       segmentClocks[si] = { mixers: [], emitters: [] }

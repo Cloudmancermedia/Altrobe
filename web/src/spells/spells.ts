@@ -150,6 +150,23 @@ export function spellTimeline(spell: SpellInfo, { animations, clipMs, ranged = '
   return { segments, flights, hits, cycleMs: end, missing }
 }
 
+/**
+ * A chain of casts as one timeline (Step 2): each spell's cast and rest after the last, then round again.
+ */
+export function chainTimelines(timelines: Timeline[]): Timeline {
+  if (timelines.length === 1) return timelines[0]
+  const out: Timeline = { segments: [], flights: [], hits: [], cycleMs: 0, missing: [] }
+  for (const t of timelines) {
+    const at = out.cycleMs
+    out.segments.push(...t.segments.map((s) => ({ ...s, from: s.from + at, to: s.to + at })))
+    out.flights.push(...t.flights.map((f) => ({ ...f, from: f.from + at, to: f.to + at })))
+    out.hits.push(...t.hits.map((h) => ({ ...h, from: h.from + at, to: h.to + at })))
+    out.cycleMs += t.cycleMs
+    for (const id of t.missing) if (!out.missing.includes(id)) out.missing.push(id)
+  }
+  return out
+}
+
 /** The clips a timeline plays, Stand left out since it comes with the body. */
 export function timelineClips(spell: SpellInfo, options: Omit<TimelineOptions, 'clipMs'>): number[] {
   const ids = spellTimeline(spell, { ...options, clipMs: () => 1000 }).segments.map((s) => s.animId)

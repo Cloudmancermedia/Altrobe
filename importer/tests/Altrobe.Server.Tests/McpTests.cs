@@ -386,4 +386,22 @@ public class CastSpellTests
         Assert.DoesNotContain("Frostbolt", message);
         Assert.DoesNotContain("Shadow Bolt", McpTools.NoSpell(spells, "zzz"));
     }
+
+    static readonly Altrobe.Core.Spells.SpellInfo[] Mage = [S(116, "Frostbolt", 8), S(133, "Fireball", 8), S(122, "Frost Nova", 8), S(686, "Shadow Bolt", 9)];
+
+    [Fact]
+    public void AChainNamesItsSpellsInOrder()
+    {
+        Assert.Equal([116, 133, 122], McpTools.MatchSpells(Mage, "Frostbolt, Fireball, then Frost Nova", null).Select(s => s.SpellId));
+        Assert.Equal([116, 133], McpTools.MatchSpells(Mage, "frostbolt then 133", null).Select(s => s.SpellId));
+        Assert.Equal([133], McpTools.MatchSpells(Mage, " Fireball ", null).Select(s => s.SpellId));
+    }
+
+    [Fact]
+    public void AChainWithAnUnknownSpellSaysWhichAndTooLongAChainIsRefused()
+    {
+        var e = Assert.Throws<ModelContextProtocol.McpException>(() => McpTools.MatchSpells(Mage, "Frostbolt, Fire", null));
+        Assert.Contains("Fireball", e.Message);
+        Assert.Throws<ModelContextProtocol.McpException>(() => McpTools.MatchSpells(Mage, "Frostbolt, Frostbolt, Frostbolt, Frostbolt, Frostbolt, Frostbolt", null));
+    }
 }

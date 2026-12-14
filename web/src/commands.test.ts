@@ -445,12 +445,17 @@ describe('setPieceSlots', () => {
 describe('spells', () => {
   const base = emptyLook(1, 0, 'hd', '1.60.1.70425')
   test('casting a spell clears the animation, and choosing an animation clears the spell', () => {
-    const casting = transitions.setSpell({ ...base, anim: 'Run' }, 133)
-    expect(casting).toEqual({ look: { ...base, spell: 133 } })
-    expect(transitions.setAnimation({ ...base, spell: 133 }, 'Run', [])).toEqual({ look: { ...base, anim: 'Run' } })
+    const casting = transitions.setSpell({ ...base, anim: 'Run' }, [133])
+    expect(casting).toEqual({ look: { ...base, spell: [133] } })
+    expect(transitions.setAnimation({ ...base, spell: [133] }, 'Run', [])).toEqual({ look: { ...base, anim: 'Run' } })
   })
   test('no spell stops casting; a spell must be a positive ID', () => {
-    expect(transitions.setSpell({ ...base, spell: 133 }, null)).toEqual({ look: base })
-    expect(transitions.setSpell(base, -4)).toHaveProperty('error')
+    expect(transitions.setSpell({ ...base, spell: [133] }, null)).toEqual({ look: base })
+    expect(transitions.setSpell({ ...base, spell: [133] }, [])).toEqual({ look: base })
+    expect(transitions.setSpell(base, [-4])).toHaveProperty('error')
+  })
+  test('a chain casts its spells in order, up to five (Step 2)', () => {
+    expect(transitions.setSpell(base, [116, 133, 122])).toEqual({ look: { ...base, spell: [116, 133, 122] } })
+    expect(transitions.setSpell(base, [1, 2, 3, 4, 5, 6])).toHaveProperty('error')
   })
 })

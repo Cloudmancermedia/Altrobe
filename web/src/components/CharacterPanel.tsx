@@ -5,7 +5,7 @@ import { commands, useEditing } from '../app-state'
 import { useAnimations, useBaseLook, useForms, useItemSubclass } from '../hooks'
 import { animationPresets } from '../presets'
 import { ANIMATION_GROUPS, animationGroup, animationLabel, animationOrder, FORM_LABELS, formChoiceLabel, formGroups, pickCharacter, racesByFaction, sexLabel, type Faction } from '../labels'
-import { VIEWS, type Form, type Look } from '../look/look'
+import { MAX_SPELLS, VIEWS, type Form, type Look } from '../look/look'
 import { formChoiceFor } from '../viewer/form'
 import { companionChoices, panelOptions } from '../viewer/customize'
 import { EditingNote } from './Items'
@@ -162,18 +162,36 @@ function SpellPicker({ characters, look }: { characters: CharactersResponse; loo
     const label = classId ? s.tree : `${classNames.get(s.classId) ?? `Class ${s.classId}`} · ${s.tree}`
     groups.set(label, [...(groups.get(label) ?? []), s])
   }
+  const options = (
+    <>
+      {[...groups].map(([label, list]) => (
+        <optgroup key={label} label={label}>
+          {list.map((s) => <option key={s.spellId} value={s.spellId}>{s.name}</option>)}
+        </optgroup>
+      ))}
+    </>
+  )
+  // A chain casts in order (Step 2): one picker per spell, and one more to add the next. No spell takes
+  // that one out of the chain.
+  const chain = look.spell ?? []
+  const pick = (i: number, id: number) => {
+    const next = [...chain]
+    if (id) next[i] = id
+    else next.splice(i, 1)
+    commands.set_spell(next)
+  }
   return (
-    <div className="picker">
-      <label htmlFor="spell">Spell</label>
-      <select id="spell" value={look.spell ?? 0} onChange={(e) => commands.set_spell(Number(e.target.value) || null)}>
-        <option value={0}>No spell</option>
-        {[...groups].map(([label, list]) => (
-          <optgroup key={label} label={label}>
-            {list.map((s) => <option key={s.spellId} value={s.spellId}>{s.name}</option>)}
-          </optgroup>
-        ))}
-      </select>
-    </div>
+    <>
+      {(chain.length < MAX_SPELLS ? [...chain, 0] : chain).map((id, i) => (
+        <div className="picker" key={i}>
+          <label htmlFor={i ? `spell${i}` : 'spell'}>{i ? 'Then' : 'Spell'}</label>
+          <select id={i ? `spell${i}` : 'spell'} value={id} onChange={(e) => pick(i, Number(e.target.value))}>
+            <option value={0}>{i && i === chain.length ? 'Nothing after' : 'No spell'}</option>
+            {options}
+          </select>
+        </div>
+      ))}
+    </>
   )
 }
 

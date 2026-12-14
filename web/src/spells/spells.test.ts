@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'vitest'
 import type { AnimationInfo, SpellInfo, SpellKit, SpellMissile } from '../api/types'
-import { castForm, HIT_MS, RELEASE_MS, segmentAt, spellTimeline, TARGET_YARDS, timelineClips, type TimelineOptions } from './spells'
+import { castForm, chainTimelines, HIT_MS, RELEASE_MS, segmentAt, spellTimeline, TARGET_YARDS, timelineClips, type TimelineOptions } from './spells'
 
 const model = (fileDataId: number, attachment: number) => ({ fileDataId, attachment, scale: 1, offset: [0, 0, 0], rotation: [0, 0, 0] })
 const kit = (start: number, target: number, anim: number | null, ...models: ReturnType<typeof model>[]): SpellKit =>
@@ -129,6 +129,28 @@ describe('spellTimeline, missile and hit on the off-screen enemy (Step 3)', () =
     expect(t.flights).toEqual([1000, 2000, 3000].map((from) => ({ from, to: from + 500, missile: bolt })))
     expect(t.hits).toEqual([1500, 2500, 3500].map((from) => ({ from, to: from + HIT_MS, models: [hitModel] })))
     expect(t.cycleMs).toBe(3500 + HIT_MS)
+  })
+})
+
+describe('chainTimelines (Step 2)', () => {
+  test('a chain plays each spell\'s cast in order, each after the last one\'s rest, then round again', () => {
+    const fb = { ...fireball, missile: missile(24) }
+    const nova = spell([kit(3, 1, 54, model(166200, 34))])
+    const a = spellTimeline(fb, opts()), b = spellTimeline(nova, opts())
+    const t = chainTimelines([a, b, a])
+    expect(t.cycleMs).toBe(a.cycleMs * 2 + b.cycleMs)
+    expect(shape(t).map((s) => s[0])).toEqual(['precast', 'cast', 'rest', 'cast', 'rest', 'precast', 'cast', 'rest'])
+    expect(t.segments[3].from).toBe(a.cycleMs)
+    expect(t.segments[5].from).toBe(a.cycleMs + b.cycleMs)
+    expect(t.segments[7].to).toBe(t.cycleMs)
+    expect(t.flights.map((f) => f.from)).toEqual([a.flights[0].from, a.flights[0].from + a.cycleMs + b.cycleMs])
+    expect(t.hits.map((h) => h.from)).toEqual([a.hits[0].from, a.hits[0].from + a.cycleMs + b.cycleMs])
+  })
+
+  test('the clips a chain lacks are each listed once; one timeline is itself', () => {
+    const a = { ...spellTimeline(fireball, opts()), missing: [51] }
+    expect(chainTimelines([a, a]).missing).toEqual([51])
+    expect(chainTimelines([a])).toEqual(a)
   })
 })
 

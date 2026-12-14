@@ -22,8 +22,8 @@ export interface ViewerCell {
   custom?: Record<string, number>
   /** The animation this character plays; none stands. */
   anim?: string
-  /** A spell (any rank's ID) this character casts in place of `anim` (Phase 3 — Spell Casts Spec). */
-  spell?: number
+  /** Spells (any rank's ID) this character casts in order in place of `anim` (Phase 3 — Spell Casts Spec). */
+  spell?: number[]
   /** Turning slowly; when it stops, the view goes back to the look's camera view. */
   autoRotate?: boolean
   /** The nameplate over the head and the tooltip lines (the first is the name). */
@@ -120,9 +120,20 @@ function StageCell({ stage, cell, count, look, itemSpeed, onNotices, onResolved,
       const animNotices: string[] = []
       // A spell plays its cast round and round, in place of the animation (Phase 3 — Spell Casts Spec, Step 2),
       // in the druid form it is cast in: Claw as a cat, a shapeshift as its form, Wrath as the chosen moonkin.
-      const info = cell.spell ? (await getSpells().catch(() => [])).find((s) => s.spellId === cell.spell || s.ranks.includes(cell.spell!)) : undefined
-      if (cell.spell && !info) animNotices.push(`spell ${cell.spell} is not in this build's spell list`)
-      const spec = info ? { ...cell.spec, form: castForm(info, cell.spec.form) } : cell.spec
+      // A chain shows in the first spell's form: one body can't change shape between casts.
+      const all = cell.spell?.length ? await getSpells().catch(() => []) : []
+      const infos: SpellInfo[] = []
+      for (const id of cell.spell ?? []) {
+        const info = all.find((s) => s.spellId === id || s.ranks.includes(id))
+        if (info) infos.push(info)
+        else animNotices.push(`spell ${id} is not in this build's spell list`)
+      }
+      const form = infos.length ? castForm(infos[0], cell.spec.form) : cell.spec.form
+      for (const info of infos.slice(1)) {
+        const own = castForm(info, cell.spec.form)
+        if (own !== form) animNotices.push(`${info.name} is cast ${own ? `in ${own} form` : 'in caster form'}; this chain shows ${form ? `${form} form` : 'caster form'}`)
+      }
+      const spec = infos.length ? { ...cell.spec, form } : cell.spec
       if (cancelled) return
       const prepared = await prepareCharacter(spec, { ...look, items: worn.items, hide: worn.hide, sheathed: cell.sheathed, sheatheOnBack: cell.sheatheOnBack, custom }, cell.main)
       if (cancelled) return
@@ -131,11 +142,11 @@ function StageCell({ stage, cell, count, look, itemSpeed, onNotices, onResolved,
       const animations = prepared.baseLook.animations ?? []
       let anim = cell.anim ? animations.find((a) => a.name.toLowerCase() === cell.anim!.toLowerCase()) : undefined
       if (cell.anim && !anim) animNotices.push(`${cell.label} has no ${cell.anim} animation; it stands`)
-      let spell: { info: SpellInfo; ranged: 'bow' | 'rifle' } | undefined
-      if (info) {
+      let spell: { infos: SpellInfo[]; ranged: 'bow' | 'rifle' } | undefined
+      if (infos.length) {
         // A ranged shot plays the ranged attack for the weapon worn: a bow (subclass 2) or a gun or crossbow.
         const ranged = prepared.resolved.find((r) => r.itemId === worn.items.ranged)
-        spell = { info, ranged: ranged && ranged.itemSubclass !== 2 ? 'rifle' : 'bow' }
+        spell = { infos, ranged: ranged && ranged.itemSubclass !== 2 ? 'rifle' : 'bow' }
         anim = undefined
       }
       if (cancelled) return
@@ -165,7 +176,7 @@ function StageCell({ stage, cell, count, look, itemSpeed, onNotices, onResolved,
   // The buttons sit inside the cell, whose orbit controls listen for presses natively; stop them there
   // so a click doesn't turn the camera or pick the character.
   const castControls = useRef<HTMLDivElement>(null)
-  const casting = !!cell.spell && state === 'ready'
+  const casting = !!cell.spell?.length && state === 'ready'
   useEffect(() => {
     const el = castControls.current
     if (!el) return
