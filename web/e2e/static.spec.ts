@@ -185,6 +185,18 @@ test('sheathed weapons can go on the hip or the back, and a reload keeps the cho
   await expect(page.getByRole('radiogroup', { name: 'Sheathe one-handers on' }).getByRole('radio', { name: 'Back' })).toHaveAttribute('aria-checked', 'true')
 })
 
+test('Dismount shows only on a mount, and takes the character off it', async ({ page }) => {
+  await openApp(page)
+  const dismount = page.getByRole('button', { name: 'Dismount' })
+  await expect(dismount).toHaveCount(0)
+  await page.getByLabel('Mount', { exact: true }).selectOption({ label: 'Brown Horse' })
+  await expect.poll(() => call(page, (h) => (h.commands.get_look() as { mount?: number }).mount)).toBeTruthy()
+  await dismount.click()
+  await expect.poll(() => call(page, (h) => (h.commands.get_look() as { mount?: number }).mount)).toBeUndefined()
+  await expect(page.getByLabel('Mount', { exact: true })).toHaveValue('')
+  await expect(dismount).toHaveCount(0)
+})
+
 test('the Animation list reads in plain words, grouped, and picking one plays the game\'s animation', async ({ page }) => {
   await openApp(page)
   const anim = page.getByLabel('Animation', { exact: true })

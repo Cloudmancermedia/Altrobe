@@ -122,7 +122,8 @@ export function CharacterPanel({ characters, look }: { characters: CharactersRes
   )
 }
 
-/** The mount the edited character rides, by name; any race rides any mount. Hidden when the build has none. */
+/** The mount the edited character rides, by name; any race rides any mount. Hidden when the build has none.
+ *  Dismount shows while mounted: On foot is easy to miss at the top of a long list. */
 function MountPicker({ mount }: { mount?: number }) {
   const mounts = useMounts()
   if (!mounts?.mounts.length) return null
@@ -137,6 +138,7 @@ function MountPicker({ mount }: { mount?: number }) {
           </optgroup>
         ))}
       </select>
+      {mount != null && <button type="button" className="dismount" onClick={() => commands.edit.set_mount(null)}>Dismount</button>}
     </div>
   )
 }
