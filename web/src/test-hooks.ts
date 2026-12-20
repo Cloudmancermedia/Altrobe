@@ -48,6 +48,17 @@ export function installTestHooks(stage: () => Stage | null) {
       const node = view(i).root.getObjectByName(name) as THREE.Mesh | undefined
       return node?.geometry ? node.geometry.drawRange.count : -1
     },
+    /** The spell effect models mounted on view i (caster, missile and hit), and whether each draws now. */
+    spellNodes(i: number) {
+      const out: { name: string; shown: boolean }[] = []
+      view(i).root.traverse((o) => {
+        if (!/^spell(\d+_\d+|_missile_\d+|_(hit|self)_\d+_\d+)_\d+$/.test(o.name)) return
+        let shown = true
+        for (let n: THREE.Object3D | null = o; n; n = n.parent) if (!n.visible) shown = false
+        out.push({ name: o.name, shown })
+      })
+      return out
+    },
     drawn: (i: number) => view(i).drawn,
     attached: (i: number) => view(i).attached.map((a) => ({ itemId: a.itemId, attachmentId: a.attachmentId, rootName: a.rootName })),
     /** Each attached item node's matrix in the item root's own space, so body motion cancels out. */

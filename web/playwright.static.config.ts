@@ -12,7 +12,7 @@ process.env.ALTROBE_STATIC_BUNDLE = existsSync(bundle) ? '1' : ''
 
 export default defineConfig({
   testDir: 'e2e',
-  testMatch: 'static.spec.ts',
+  testMatch: ['static.spec.ts', 'spell-sweep.spec.ts'],
   workers: 1,
   timeout: 120_000,
   expect: { timeout: 60_000 },
