@@ -93,6 +93,13 @@ public class SpellCatalogTests
             return this;
         }
 
+        // One of a spell's effects and the units it reaches (SpellEffect.ImplicitTarget[0] and [1]).
+        public Fixture Targets(int spell, int index, int first, int second = 0)
+        {
+            _t.Add(T.SpellEffect, R(("ID", Next()), ("SpellID", spell), ("DifficultyID", 0), ("EffectIndex", index), ("Effect", 6), ("ImplicitTarget", new[] { first, second })));
+            return this;
+        }
+
         // A spell no class learns, with only a visual and SpellMisc (speed), as triggered spells are.
         public Fixture Triggered(int id, string name, int visual, float speed)
         {
@@ -228,6 +235,20 @@ public class SpellCatalogTests
         var catalog = new Fixture().Spell(871, "Shield Wall", Rogue, 345, line: 38).Event(345, 6, 13, 1, 500, models: [(2, 0)]).Build();
         Assert.Equal(["Shield Wall"], catalog.All.Select(s => s.Name));
         Assert.Equal([2], catalog.CasterModels());
+    }
+
+    [Fact]
+    public void ASpellLandsOnTheCasterWhenNoneOfItsEffectsReachesAnEnemy()
+    {
+        // TrinityCore's Targets: 1 the caster, 21 an ally, 6 an enemy, 15 enemies around a point, 22 the caster's position.
+        var catalog = new Fixture()
+            .Spell(642, "Divine Shield", Mage, 70).Event(70, 7, 8, 1, 71, models: [(165961, 19)]).Targets(642, 0, 1).Targets(642, 1, 1)
+            .Spell(17, "Power Word: Shield", Mage, 72).Event(72, 7, 8, 1, 73, models: [(166342, 19)]).Targets(17, 0, 21)
+            .Spell(686, "Shadow Bolt", Mage, 74).Event(74, 6, 13, 1, 75, models: [(165890, 34)]).Targets(686, 0, 6)
+            .Spell(6343, "Thunder Clap", Mage, 76).Event(76, 6, 13, 1, 77, models: [(166496, 34)]).Targets(6343, 0, 22, 15)
+            .Spell(1953, "Blink", Mage, 78).Event(78, 6, 13, 1, 79, models: [(1, 0)])
+            .Build();
+        Assert.Equal([true, true, false, false, true], new[] { 642, 17, 686, 6343, 1953 }.Select(id => catalog.Get(id)!.OnSelf));
     }
 
     [Fact]

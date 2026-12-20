@@ -468,10 +468,11 @@ export interface SpellTrigger { spellId: number; periodMs: number; kits: SpellKi
  * A class ability from /spells or spells.json (SpellCatalog): all ranks share its visual. `tree` is its
  * skill line (Fire, Feral Combat). `ranged` shots fire the worn bow or gun. `forms` are the druid forms it
  * is cast in, `needsForm` when it can't be cast without one, `shiftsTo` the form a shapeshift turns into.
- * `triggered`: for a channel, the spell it fires each tick; absent from bundles baked before it.
+ * `triggered`: for a channel, the spell it fires each tick; absent from bundles baked before it. `onSelf`: it
+ * lands on the caster (no effect reaches an enemy); absent from bundles baked before it.
  */
 export interface SpellInfo {
   spellId: number; name: string; classId: number; tree: string; ranks: number[]; castMs: number; durationMs: number
   ranged: boolean; forms: string[]; needsForm: boolean; shiftsTo: string | null
-  kits: SpellKit[]; missile: SpellMissile | null; triggered?: SpellTrigger | null
+  kits: SpellKit[]; missile: SpellMissile | null; triggered?: SpellTrigger | null; onSelf?: boolean
 }

@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'vitest'
+import * as THREE from 'three'
 import type { AnimationInfo, SpellInfo, SpellKit, SpellMissile } from '../api/types'
-import { canCastIn, castForm, chainForm, chainTimelines, HIT_MS, RELEASE_MS, segmentAt, spellTimeline, TARGET_YARDS, timelineClips, type TimelineOptions } from './spells'
+import { canCastIn, castForm, chainForm, chainTimelines, effectPlacement, HIT_MS, RELEASE_MS, segmentAt, spellTimeline, TARGET_YARDS, timelineClips, type TimelineOptions } from './spells'
 
 const model = (fileDataId: number, attachment: number) => ({ fileDataId, attachment, scale: 1, offset: [0, 0, 0], rotation: [0, 0, 0] })
 const kit = (start: number, target: number, anim: number | null, ...models: ReturnType<typeof model>[]): SpellKit =>
@@ -161,6 +162,43 @@ describe('spellTimeline, effects on the caster', () => {
     expect(shape(t)).toEqual([['cast', 0, 1200, 0, true], ['rest', 1200, 2700, 0, true]])
     expect(t.segments[0].models.map((m) => m.fileDataId)).toEqual([5])
   })
+
+  test('an instant shapeshift skips its precast kit and shows its puff standing (Bear Form)', () => {
+    const bearForm = spell([kit(1, 1, 52, model(166605, 21)), kit(6, 1, null, model(165970, 19)), kit(6, 2, null, model(165970, 19))], 0, 0, { onSelf: true, shiftsTo: 'bear' })
+    const t = spellTimeline(bearForm, opts())
+    expect(shape(t)).toEqual([['cast', 0, 1200, 0, true], ['rest', 1200, 2700, 0, true]])
+    expect(t.segments[0].models.map((m) => m.fileDataId)).toEqual([165970])
+    expect([t.selfHits, t.hits]).toEqual([[], []])
+  })
+
+  // Divine Shield: instant, the cast kit (54) on the hands, then the bubble's aura kit on the caster and,
+  // with the same model, on the target.
+  const divineShield = (onSelf: boolean) => spell([
+    kit(1, 1, 52, model(166336, 21)), kit(3, 1, 54, model(166336, 21)), kit(7, 1, null, model(165961, 19)), kit(7, 2, null, model(165961, 19)),
+  ], 0, 10000, { onSelf })
+
+  test('a spell that lands on the caster shows its caster impact and aura kits there as the cast releases, and nothing on the enemy', () => {
+    const t = spellTimeline(divineShield(true), opts())
+    expect(shape(t)).toEqual([['cast', 0, 1000, 54, false], ['rest', 1000, 2500, 0, true]])
+    expect(t.selfHits).toEqual([{ from: RELEASE_MS, to: RELEASE_MS + HIT_MS, models: [model(165961, 19)] }])
+    expect(t.hits).toEqual([])
+  })
+
+  test('a spell that reaches an enemy keeps its landing kits off the caster', () => {
+    const t = spellTimeline(divineShield(false), opts())
+    expect(t.selfHits).toEqual([])
+    expect(t.hits.map((h) => h.models.map((m) => m.fileDataId))).toEqual([[165961]])
+  })
+
+  test('a cast that lands on the caster shows it when the cast clip releases, after the precast (Holy Light)', () => {
+    const holyLight = spell([kit(1, 1, 52, model(166336, 21)), kit(3, 1, 54, model(166336, 21)), kit(6, 1, null, model(166349, 20))], 2500, 0, { onSelf: true })
+    expect(spellTimeline(holyLight, opts()).selfHits.map((h) => h.from)).toEqual([2500 + RELEASE_MS])
+  })
+
+  test('a chain moves each spell\'s caster effects with it', () => {
+    const t = chainTimelines([spellTimeline(divineShield(true), opts()), spellTimeline(divineShield(true), opts())])
+    expect(t.selfHits.map((h) => h.from)).toEqual([RELEASE_MS, t.cycleMs / 2 + RELEASE_MS])
+  })
 })
 
 describe('castForm', () => {
@@ -220,5 +258,26 @@ describe('segmentAt', () => {
     expect(segmentAt(t, 1800)).toEqual({ index: 1, localMs: 300 })
     expect(segmentAt(t, 3000)).toEqual({ index: 2, localMs: 700 })
     expect(segmentAt(t, 3800 + 1800)).toEqual({ index: 1, localMs: 300 })
+  })
+})
+
+describe('effectPlacement', () => {
+  const turn = (rotation: number[], v: [number, number, number]) => {
+    const { euler } = effectPlacement({ fileDataId: 1, attachment: 34, scale: 1, offset: [0, 0, 0], rotation })
+    return new THREE.Vector3(...v).applyEuler(new THREE.Euler(...euler)).toArray().map((x) => Math.round(x * 1000) / 1000 + 0)
+  }
+  test('moves WoW (x, y, z) offsets to the glTF (x, z, -y)', () => {
+    expect(effectPlacement({ fileDataId: 1, attachment: 34, scale: 1, offset: [1, 2, 3], rotation: [0, 0, 0] }).position).toEqual([1, 3, -2])
+  })
+  // WoW is Z-up with +X forward and +Y left; the glTF puts WoW's +Y at -Z. Yaw turns about WoW's Z, pitch
+  // about its Y, roll about its X.
+  test('yaw a quarter turn faces WoW forward (+X) to WoW left (+Y), glTF -Z', () => {
+    expect(turn([Math.PI / 2, 0, 0], [1, 0, 0])).toEqual([0, 0, -1])
+  })
+  test('pitch a quarter turn tips WoW forward (+X) down to WoW -Z, glTF -Y', () => {
+    expect(turn([0, Math.PI / 2, 0], [1, 0, 0])).toEqual([0, -1, 0])
+  })
+  test('roll a quarter turn turns WoW left (+Y) to WoW up (+Z), glTF +Y', () => {
+    expect(turn([0, 0, Math.PI / 2], [0, 0, -1])).toEqual([0, 1, 0])
   })
 })

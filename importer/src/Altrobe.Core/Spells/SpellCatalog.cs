@@ -26,9 +26,10 @@ public sealed record SpellTrigger(int SpellId, int PeriodMs, IReadOnlyList<Spell
 // forms (FormCatalog keys) it can be cast in, from SpellShapeshift; NeedsForm when it can't be cast
 // unshifted (no attribute 0x80000 in Attributes[2]). ShiftsTo: the form a shapeshift spell turns into.
 // Triggered: for a channel, the spell it fires each tick, when that shows something away from the caster.
+// OnSelf: it lands on the caster, since no SpellEffect of it reaches an enemy and it flies no missile.
 public sealed record SpellInfo(int SpellId, string Name, int ClassId, string Tree, IReadOnlyList<int> Ranks, int CastMs, int DurationMs,
     bool Ranged, IReadOnlyList<string> Forms, bool NeedsForm, string? ShiftsTo, IReadOnlyList<SpellKit> Kits, SpellMissile? Missile,
-    SpellTrigger? Triggered = null);
+    SpellTrigger? Triggered = null, bool OnSelf = false);
 
 // The Spell picker's library: every active ability each class learns in its own trees (SkillLine category
 // 7), resolved through the game's visual chain: Spell → SpellXSpellVisual → SpellVisualEvent →
@@ -48,6 +49,10 @@ public sealed class SpellCatalog
     // Class skill lines that are not the class's own casting: Season of Discovery's rune engraving (2851)
     // and its rune list (2853), the hunter's pet training (261), and the explorer imp (2898).
     static readonly HashSet<int> LeftOutLines = [261, 2851, 2853, 2898];
+
+    // SpellEffect.ImplicitTarget values that reach an enemy, from TrinityCore's Targets enum (SharedDefines.h):
+    // nearby, targeted, source and destination area, cone, dynamic object and destination enemies.
+    static readonly HashSet<int> EnemyTargets = [2, 6, 15, 16, 24, 28, 53, 54];
 
     // SpellShapeshiftForm IDs to the form Altrobe draws: cat, bear and dire bear (both the bear), travel
     // and moonkin (FormCatalog.Forms).
@@ -84,6 +89,9 @@ public sealed class SpellCatalog
         var periodic = tables.Get(T.SpellEffect).Where(r => r.Int("DifficultyID") == 0 && r.Int("EffectAura") == PeriodicTriggerAura
                 && r.Int("EffectTriggerSpell") > 0 && r.Int("EffectAuraPeriod") > 0)
             .GroupBy(r => r.Int("SpellID")).ToDictionary(g => g.Key, g => g.OrderBy(r => r.Int("EffectIndex")).First());
+        var reachesEnemy = tables.Get(T.SpellEffect).Where(r => r.Int("DifficultyID") == 0
+                && (EnemyTargets.Contains(r.Int("ImplicitTarget", 0)) || EnemyTargets.Contains(r.Int("ImplicitTarget", 1))))
+            .Select(r => r.Int("SpellID")).ToHashSet();
 
         int? AnimOf(int kit)
         {
@@ -154,7 +162,8 @@ public sealed class SpellCatalog
                 // A negative cast time (Arcane Shot's -1000000) marks a ranged shot: instant here.
                 var spell = new SpellInfo(id, names[id], classId, tree, ids.Where(r => visualOf.GetValueOrDefault(r) == visual).ToList(),
                     Math.Max(0, castTimes.GetValueOrDefault(m.Int("CastingTimeIndex"))), durations.GetValueOrDefault(m.Int("DurationIndex")),
-                    ranged, forms, forms.Count > 0 && (m.Int("Attributes", 2) & CastableUnshiftedFlag) == 0, Shapeshifts.GetValueOrDefault(id), kits, missile, TriggerOf(id, kits));
+                    ranged, forms, forms.Count > 0 && (m.Int("Attributes", 2) & CastableUnshiftedFlag) == 0, Shapeshifts.GetValueOrDefault(id), kits, missile, TriggerOf(id, kits),
+                    !ranged && missile == null && !reachesEnemy.Contains(id));
                 resolved.Add(spell);
                 _byId[id] = spell;
             }

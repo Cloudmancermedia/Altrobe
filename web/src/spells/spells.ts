@@ -56,6 +56,8 @@ export interface Timeline {
   /** Missiles in flight, in the order they leave: one, or one per tick of a channel's triggered spell. */
   flights: Flight[]
   hits: Hit[]
+  /** Impact and aura effects on the caster, for a spell that lands on the caster. */
+  selfHits: Hit[]
   /** One cast and the rest after it; playback goes round and round. */
   cycleMs: number
   /** Clips the visual asks for that the body has no fallback for. */
@@ -83,7 +85,8 @@ export function spellTimeline(spell: SpellInfo, { animations, clipMs, ranged = '
   const shows = (k: SpellKit) => k.anim !== null || k.models.length > 0
   const kitAt = (start: number, target?: number) => spell.kits.find((k) => k.start === start && (target === undefined || k.target === target) && shows(k))
 
-  const precast = kitAt(PRECAST, CASTER)
+  // An instant skips its precast (a shapeshift's hand glow), so it doesn't count as a cast here.
+  const precast = spell.castMs > 0 ? kitAt(PRECAST, CASTER) : undefined
   const cast = kitAt(CAST, CASTER)
   // Channel kits put the caster's hand glows on TargetType 2 (spec, "Not verified"), so any target counts.
   const channel = kitAt(CHANNEL)
@@ -120,12 +123,18 @@ export function spellTimeline(spell: SpellInfo, { animations, clipMs, ranged = '
   // shows there; a channel's lasts the channel. A channel with a triggered spell fires it every period,
   // the first a period in (Arcane Missiles' aura doesn't tick on apply). A slow missile stretches the
   // stand at the end.
+  // A spell that lands on the caster (onSelf) shows its caster-side impact and aura kits there, and nothing
+  // on the enemy; one that reaches an enemy shows its target-side ones on the enemy.
   const landing = (kits: SpellKit[]) => kits.filter((k) => (k.start === IMPACT || k.start === AURA) && k.target === TARGET).flatMap((k) => k.models)
-  const hitModels = landing(spell.kits)
+  const onCaster = spell.onSelf && !self
+    ? spell.kits.filter((k) => (k.start === IMPACT || k.start === AURA) && k.target === CASTER).flatMap((k) => k.models)
+    : []
+  const hitModels = spell.onSelf ? [] : landing(spell.kits)
   const channelled = segments.find((s) => s.phase === 'channel')
   const thrown = segments.find((s) => s.phase === 'cast' && (cast || shot))
   const flights: Flight[] = []
   const hits: Hit[] = []
+  const selfHits: Hit[] = []
   const fire = (release: number, m: SpellMissile | null, models: SpellModel[]) => {
     let land = release
     if (m) {
@@ -145,9 +154,14 @@ export function spellTimeline(spell: SpellInfo, { animations, clipMs, ranged = '
   } else if (thrown) {
     fire(thrown.from + Math.min(RELEASE_MS, thrown.to - thrown.from), spell.missile, hitModels)
   }
-  const end = Math.max(at, ...flights.map((f) => f.to), ...hits.map((h) => h.to))
+  if (onCaster.length) {
+    // As the cast clip releases, as a channel starts, or as the cast bar fills.
+    const lands = thrown ? thrown.from + Math.min(RELEASE_MS, thrown.to - thrown.from) : channelled ? channelled.from : at - REST_MS
+    selfHits.push({ from: lands, to: lands + HIT_MS, models: onCaster })
+  }
+  const end = Math.max(at, ...flights.map((f) => f.to), ...hits.map((h) => h.to), ...selfHits.map((h) => h.to))
   segments[segments.length - 1].to = end
-  return { segments, flights, hits, cycleMs: end, missing }
+  return { segments, flights, hits, selfHits, cycleMs: end, missing }
 }
 
 /**
@@ -155,12 +169,13 @@ export function spellTimeline(spell: SpellInfo, { animations, clipMs, ranged = '
  */
 export function chainTimelines(timelines: Timeline[]): Timeline {
   if (timelines.length === 1) return timelines[0]
-  const out: Timeline = { segments: [], flights: [], hits: [], cycleMs: 0, missing: [] }
+  const out: Timeline = { segments: [], flights: [], hits: [], selfHits: [], cycleMs: 0, missing: [] }
   for (const t of timelines) {
     const at = out.cycleMs
     out.segments.push(...t.segments.map((s) => ({ ...s, from: s.from + at, to: s.to + at })))
     out.flights.push(...t.flights.map((f) => ({ ...f, from: f.from + at, to: f.to + at })))
     out.hits.push(...t.hits.map((h) => ({ ...h, from: h.from + at, to: h.to + at })))
+    out.selfHits.push(...t.selfHits.map((h) => ({ ...h, from: h.from + at, to: h.to + at })))
     out.cycleMs += t.cycleMs
     for (const id of t.missing) if (!out.missing.includes(id)) out.missing.push(id)
   }
@@ -208,4 +223,15 @@ export function castForm<F extends string>(spell: SpellInfo | undefined, form: F
   if (spell.shiftsTo) return spell.shiftsTo as F
   if (form !== undefined && spell.forms.includes(form)) return form
   return spell.needsForm ? (spell.forms[0] as F) : undefined
+}
+
+/**
+ * Where a kit's model sits on its attachment, in the body's glTF axes: WoW's (x, y, z) offset becomes
+ * (x, z, -y). Yaw, pitch and roll (radians) turn about WoW's Z, Y and X, applied in that order; the
+ * order is assumed, and only Shank's model turns about two axes.
+ */
+export function effectPlacement(m: SpellModel): { position: [number, number, number]; euler: [number, number, number, 'YZX'] } {
+  const [x = 0, y = 0, z = 0] = m.offset
+  const [yaw = 0, pitch = 0, roll = 0] = m.rotation
+  return { position: [x, z, -y], euler: [roll, yaw, -pitch, 'YZX'] }
 }

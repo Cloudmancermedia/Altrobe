@@ -8,7 +8,7 @@ const clip = (name: string, seconds: number) =>
 
 // Fireball's shape: precast 51 loops for 1.5 s, cast 53 plays once (0.8 s), then Stand for 1.5 s.
 const timeline: Timeline = {
-  cycleMs: 3800, missing: [], flights: [], hits: [],
+  cycleMs: 3800, missing: [], flights: [], hits: [], selfHits: [],
   segments: [
     { phase: 'precast', from: 0, to: 1500, animId: 51, loop: true, models: [] },
     { phase: 'cast', from: 1500, to: 2300, animId: 53, loop: false, models: [] },

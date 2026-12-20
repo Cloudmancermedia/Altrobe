@@ -8,7 +8,7 @@
 import * as THREE from 'three'
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
 import type { BaseLook, ModelMeta, SpellInfo } from '../api/types'
-import { chainTimelines, spellTimeline, TARGET_YARDS, timelineClips, type Timeline } from '../spells/spells'
+import { chainTimelines, effectPlacement, spellTimeline, TARGET_YARDS, timelineClips, type Timeline } from '../spells/spells'
 import { compositeLook } from './compositor'
 import { faceCamera, SPHERICAL_BILLBOARD } from './billboard'
 import type { Attachment, Dressed } from './dress'
@@ -298,13 +298,13 @@ export async function buildCharacter({ baseLook, dressed, assets, itemSpeed = 0.
   }
 
   // A spell's timeline (Step 2): the clips it plays and, per segment, its effect models on the body's
-  // attachment points (-1: at the feet), offset and scaled as its kit says. Offsets are in WoW's axes; the
-  // body's glTF is Y-up, so (x, y, z) becomes (x, z, -y).
+  // attachment points (-1: at the feet), offset, turned and scaled as its kit says (effectPlacement).
   const animations = baseLook.animations ?? []
   const spellClips = new Map<number, THREE.AnimationClip>()
   const segmentModels: THREE.Object3D[][] = []
   const segmentClocks: { mixers: THREE.AnimationMixer[]; emitters: EffectMesh[] }[] = []
   let timeline: Timeline | null = null
+  const windows: SpellWindow[] = []
   if (spell?.infos.length) {
     const opts = { animations, ranged: spell.ranged }
     const ids = new Set(spell.infos.flatMap((info) => timelineClips(info, opts)))
@@ -325,13 +325,43 @@ export async function buildCharacter({ baseLook, dressed, assets, itemSpeed = 0.
         try { effect = await loadModel(assets, m.fileDataId) } catch { notices.push(`spell model ${m.fileDataId} is missing`); return }
         await mount(effect, `spell${si}_${i}_${m.fileDataId}`, {}, 5000 + si * 101 + i * 7, segmentClocks[si])
         const scene = effect.gltf.scene
+        const place = effectPlacement(m)
         scene.scale.setScalar(m.scale || 1)
-        scene.position.set(m.offset[0] ?? 0, m.offset[2] ?? 0, -(m.offset[1] ?? 0))
+        scene.position.set(...place.position)
+        scene.rotation.set(...place.euler)
         scene.visible = false
         node.add(scene)
         itemRoots.push(scene)
         segmentModels[si].push(scene)
       }))
+    }))
+    // What lands on the caster (a spell with onSelf), on the same attachment points, each landing its own copy.
+    await Promise.all(timeline.selfHits.map(async (hit, k) => {
+      const clocks = { mixers: [] as THREE.AnimationMixer[], emitters: [] as EffectMesh[] }
+      const objects: THREE.Object3D[] = []
+      await Promise.all(hit.models.map(async (m, i) => {
+        const node = m.attachment < 0 ? root : root.getObjectByName(`attachment_${m.attachment}`)
+        if (!node) { notices.push(`no attachment ${m.attachment} on the body model for spell model ${m.fileDataId}`); return }
+        let effect
+        try { effect = await loadModel(assets, m.fileDataId) } catch { notices.push(`spell model ${m.fileDataId} is missing`); return }
+        await mount(effect, `spell_self_${k}_${i}_${m.fileDataId}`, {}, 9500 + k * 53 + i * 7, clocks)
+        const scene = effect.gltf.scene
+        const place = effectPlacement(m)
+        scene.scale.setScalar(m.scale || 1)
+        scene.position.set(...place.position)
+        scene.rotation.set(...place.euler)
+        scene.visible = false
+        node.add(scene)
+        itemRoots.push(scene)
+        objects.push(scene)
+      }))
+      windows.push({
+        from: hit.from, to: hit.to, objects,
+        onEnter: () => {
+          for (const m of clocks.mixers) m.setTime(0)
+          for (const e of clocks.emitters) e.setTime(0)
+        },
+      })
     }))
   }
 
@@ -339,7 +369,6 @@ export async function buildCharacter({ baseLook, dressed, assets, itemSpeed = 0.
   // The missile flies from the caster's attachment to the enemy's chest, at the caster's own chest
   // height; what lands on the enemy hangs where the caster's same attachments are, turned to face back.
   // They join the body after a form's framing box is measured, which would otherwise reach the enemy.
-  const windows: SpellWindow[] = []
   const away = new THREE.Group()
   away.name = 'spell_away'
   if (timeline && (timeline.flights.length || timeline.hits.length)) {
@@ -391,8 +420,10 @@ export async function buildCharacter({ baseLook, dressed, assets, itemSpeed = 0.
         try { effect = await loadModel(assets, m.fileDataId) } catch { note(`spell model ${m.fileDataId} is missing`); return }
         await mount(effect, `spell_hit_${k}_${i}_${m.fileDataId}`, {}, 9100 + k * 53 + i * 7, clocks)
         const scene = effect.gltf.scene
+        const place = effectPlacement(m)
         scene.scale.setScalar(m.scale || 1)
-        scene.position.copy(pointOf(m.attachment)).add(new THREE.Vector3(m.offset[0] ?? 0, m.offset[2] ?? 0, -(m.offset[1] ?? 0)))
+        scene.position.copy(pointOf(m.attachment)).add(new THREE.Vector3(...place.position))
+        scene.rotation.set(...place.euler)
         scene.visible = false
         enemy.add(scene)
         itemRoots.push(scene)
