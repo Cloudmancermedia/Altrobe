@@ -34,12 +34,13 @@ describe('transitions', () => {
     expect(transitions.unequipSlots(worn, ['wings']).error).toMatch(/unknown slot "wings"/)
   })
 
-  test('clear_all takes everything off, stops the animation and removes the side-by-side characters, keeping the character', () => {
-    const dressed = { ...bare, items: { head: 1, mainhand: 3 }, hide: ['head' as const], anim: 'Run', custom: { '7': 70 }, compare: [{ race: 5, sex: 1 as const, models: 'hd' as const }] }
+  test('clear_all takes everything off, stops the animation, gets off the mount and removes the side-by-side characters, keeping the character', () => {
+    const dressed = { ...bare, items: { head: 1, mainhand: 3 }, hide: ['head' as const], anim: 'Run', mount: 6, custom: { '7': 70 }, compare: [{ race: 5, sex: 1 as const, models: 'hd' as const }] }
     const r = transitions.clearAll(dressed).look!
     expect(r.items).toEqual({})
     expect(r.hide).toEqual([])
     expect(r.anim).toBeUndefined()
+    expect(r.mount).toBeUndefined()
     expect(r.compare).toEqual([])
     expect([r.race, r.sex, r.custom]).toEqual([2, 0, { '7': 70 }])
   })
@@ -282,6 +283,45 @@ describe('transitions', () => {
     expect('form' in back.compare[0] || 'formChoice' in back.compare[0]).toBe(false)
   })
 
+  test('set_mount puts the character on a mount by Mount ID; any race rides, a form does not', () => {
+    const horse = transitions.setMount(bare, 6).look!
+    expect(horse.mount).toBe(6)
+    expect(transitions.setCharacter(horse, 5, 1, 'hd', characters).look!.mount).toBe(6)
+    expect('mount' in transitions.setMount(horse, null).look!).toBe(false)
+    expect(transitions.setMount(bare, 0).error).toBe('not a Mount ID: 0')
+    const cat = transitions.setCharacter(horse, 2, 0, 'hd', characters, 'cat').look!
+    expect([cat.form, cat.mount]).toEqual(['cat', undefined])
+    expect(transitions.setMount(cat, 6).error).toBe('a druid form cannot ride')
+  })
+
+  test('getting on a mount sheathes the weapons, as the game does; drawing them again sticks while riding', () => {
+    const horse = transitions.setMount(bare, 6).look!
+    expect(horse.sheathed).toBe(true)
+    const drawn = transitions.setSheathed(horse, false).look!
+    expect('sheathed' in transitions.setMount(drawn, 71).look!).toBe(false)
+    expect(transitions.setMount(horse, null).look!.sheathed).toBe(true)
+  })
+
+  test('getting on or off keeps a movement both can play and stands otherwise; switching mounts keeps it', () => {
+    const run = transitions.setMount({ ...bare, anim: 'Run' }, 6).look!
+    expect(run.anim).toBe('Run')
+    expect('anim' in transitions.setMount({ ...bare, anim: 'SpellCastDirected' }, 6).look!).toBe(false)
+    const special = { ...run, anim: 'MountSpecial' }
+    expect(transitions.setMount(special, 71).look!.anim).toBe('MountSpecial')
+    expect('anim' in transitions.setMount(special, null).look!).toBe(false)
+    expect(transitions.setMount(run, null).look!.anim).toBe('Run')
+  })
+
+  test('a side-by-side character rides its own mount, not the main one\'s', () => {
+    const two = transitions.setMount(transitions.compare(bare, [{ race: 2, sex: 0 }], characters).look!, 6).look!
+    expect(characterLook(two, 1).mount).toBeUndefined()
+    const kodo = transitions.editCharacter(two, 1, (l) => transitions.setMount(l, 71)).look!
+    expect([kodo.mount, kodo.compare[0].mount]).toEqual([6, 71])
+    expect(characterLook(kodo, 1).mount).toBe(71)
+    const off = transitions.editCharacter(kodo, 1, (l) => transitions.setMount(l, null)).look!
+    expect('mount' in off.compare[0]).toBe(false)
+  })
+
   test('set_customization stores choice IDs by option ID', () => {
     expect(transitions.setCustomization(bare, 20, 390).look!.custom).toEqual({ 20: 390 })
     expect(transitions.setCustomization(bare, 0, 390).error).toBeDefined()
@@ -329,6 +369,26 @@ describe('createCommands', () => {
     const cmd = createCommands({ store, appUrl: () => 'http://app.test/?q=1', searchItems: async (q) => { searched.push(q); return results } })
     return { store, cmd, searched }
   }
+
+  test('set_mount puts a character on a mount by name or ID, and list_mounts names them all', () => {
+    const { store, cmd } = setup()
+    const mount = (mountId: number, name: string, extra = {}) => ({ mountId, name, modelFileDataId: mountId, textures: [], scale: 1, ...extra })
+    store.set({ mounts: [mount(6, 'Brown Horse'), mount(71, 'Gray Kodo'), mount(3037, 'White Kodo', { newInForever: true }), mount(3120, 'Black Devilsaur Mount', { newInForever: true, locked: true })] })
+    expect(cmd.list_mounts()).toEqual([
+      { mountId: 6, name: 'Brown Horse' }, { mountId: 71, name: 'Gray Kodo' },
+      { mountId: 3037, name: 'White Kodo', newInForever: true }, { mountId: 3120, name: 'Black Devilsaur Mount', newInForever: true, locked: true },
+    ])
+    expect(cmd.set_mount('brown horse').error).toBeUndefined()
+    expect(store.get().look.mount).toBe(6)
+    cmd.compare([{ race: 5, sex: 1 }])
+    expect(cmd.set_mount(3037, 1).error).toBeUndefined()
+    expect([store.get().look.mount, store.get().look.compare[0].mount]).toEqual([6, 3037])
+    expect(cmd.set_mount('kodo').error).toMatch(/more than one mount matches "kodo"/)
+    expect(cmd.set_mount('Black Devilsaur Mount').error).toMatch(/locked in this build/)
+    expect(cmd.set_mount('horse', 2).error).toBe('no side-by-side character 2')
+    expect(cmd.set_mount(null).error).toBeUndefined()
+    expect(store.get().look.mount).toBeUndefined()
+  })
 
   test('equipping reads inventory types the viewer resolved, so a two-hander takes off the off hand', () => {
     const { store, cmd } = setup()

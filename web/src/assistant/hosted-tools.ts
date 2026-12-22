@@ -149,8 +149,8 @@ export function createHostedTools(deps: ToolDeps): (name: string, input: Input, 
       forCommand()
       freshStart = fresh
       if (fresh) {
-        // clear_all isn't on the remote command channel; it takes off the gear, the animation and the
-        // side-by-side characters.
+        // clear_all isn't on the remote command channel; it takes off the gear, the animation, the
+        // mount and the side-by-side characters.
         deps.cmd.clear_all()
         await deps.settle?.()
       }
@@ -438,6 +438,8 @@ export function createHostedTools(deps: ToolDeps): (name: string, input: Input, 
       return { ...r, ...(removed.length ? { removed } : {}), ...(notes.length ? { note: notes.join(' ') } : {}) }
     },
     set_animation: (a) => command('set_animation', { name: a.name }),
+    // An empty name gets off the mount: the model sends '' sooner than null.
+    set_mount: (a) => command('set_mount', { mount: a.mount === '' || a.mount === undefined ? null : a.mount, character: a.character ?? 0 }),
 
     // Ideas only: the pairs that pass the name check show in the Identity panel, and the look stays as it is.
     // A name the lists already offer goes back too: the lists are the fallback, and the AI is there for new ones.

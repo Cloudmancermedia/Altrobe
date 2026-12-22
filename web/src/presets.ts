@@ -24,13 +24,16 @@ export interface AnimationPreset {
  * follows the main hand: Attack2HL for a staff or polearm (`mainHandSubclass`), Attack2H for anything
  * else. The shot follows the ranged slot: AttackRifle for a gun or crossbow, AttackBow otherwise.
  */
-export function animationPresets(animations: AnimationInfo[], mainHandSubclass?: number, rangedSubclass?: number, form?: Form): AnimationPreset[] {
+export function animationPresets(animations: AnimationInfo[], mainHandSubclass?: number, rangedSubclass?: number, form?: Form, riding = false): AnimationPreset[] {
   const twoHand = mainHandSubclass === STAFF || mainHandSubclass === POLEARM ? 'Attack2HL' : 'Attack2H'
   const shot = rangedSubclass === GUN || rangedSubclass === CROSSBOW ? 'AttackRifle' : 'AttackBow'
-  return (form ? FORM_PRESETS[form] : ['Stand', 'SpellCastDirected', 'SpellCastOmni', 'Run', 'Attack1H', twoHand, shot])
+  return (form ? FORM_PRESETS[form] : riding ? RIDING_PRESETS : ['Stand', 'SpellCastDirected', 'SpellCastOmni', 'Run', 'Attack1H', twoHand, shot])
     .filter((name) => animations.some((a) => a.name === name))
-    .map((animation) => ({ label: animationLabel(animation), animation }))
+    .map((animation) => ({ label: animationLabel(animation, riding), animation }))
 }
+
+// On a mount: what the mount does under its rider.
+const RIDING_PRESETS = ['Stand', 'Walk', 'Run', 'Jump', 'MountSpecial']
 
 // A druid form's buttons: its named attacks, and for the cat, prowling.
 const FORM_PRESETS: Record<Form, string[]> = {

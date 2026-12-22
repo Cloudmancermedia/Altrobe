@@ -352,6 +352,31 @@ describe('druid forms', () => {
   })
 })
 
+describe('mounts', () => {
+  test('a mount round-trips by its Mount ID, on the main character and side by side', () => {
+    const look = norm({ ...outfitA, mount: 6, compare: [{ race: 6, sex: 0, mount: 70 }, { race: 4, sex: 1 }] })
+    expect([look.mount, look.compare[0].mount, look.compare[1].mount]).toEqual([6, 70, undefined])
+    expect(decodeLook(encodeLook(look))).toEqual({ look, notices: [] })
+    expect(canonicalLook(look)).toMatchObject({ mount: 6, compare: [{ mount: 70 }, {}] })
+  })
+
+  test('a mount that is not an ID is dropped with a notice', () => {
+    const r = normalizeLook({ ...outfitA, mount: 'Brown Horse', compare: [{ race: 4, sex: 0, mount: -1 }] })
+    expect([r.look!.mount, r.look!.compare[0].mount]).toEqual([undefined, undefined])
+    expect(r.notices).toEqual(['dropped mount "Brown Horse": not a Mount ID', 'dropped mount -1 in compare: not a Mount ID'])
+  })
+
+  test('a druid form cannot ride, so a form drops its mount with a notice', () => {
+    const r = normalizeLook({ ...outfitA, race: 4, form: 'cat', mount: 6 })
+    expect([r.look!.form, r.look!.mount]).toEqual(['cat', undefined])
+    expect(r.notices).toEqual(['dropped mount 6: a druid form cannot ride'])
+  })
+
+  test('a look without a mount has no mount field, so links made before mounts read the same', () => {
+    expect(Object.keys(canonicalLook(norm(outfitA)))).not.toContain('mount')
+  })
+})
+
 describe('compressed links', () => {
   const v1 = (look: unknown) => btoa(String.fromCharCode(...new TextEncoder().encode(JSON.stringify(look)))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '')
   const readCard = (card: string) => JSON.parse(new TextDecoder().decode(Uint8Array.from(atob(card.replace(/-/g, '+').replace(/_/g, '/')), (c) => c.charCodeAt(0))))

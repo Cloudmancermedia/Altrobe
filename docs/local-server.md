@@ -50,7 +50,7 @@ matching HTTP status. Until an install is selected, every data endpoint answers 
 | `GET /status` | the server version, the installs found, the selected product and the cache folder |
 | `POST /install` `{"path"?, "product"}` | selects a product. `409` with code `install_updating` while Battle.net is updating the install: `.build.info` then names a build or CDN config that is not in `Data/config` yet |
 | `GET /characters` | races, with their classes and sexes |
-| `GET /characters/{race}/{sex}?models=hd\|sd&classId=` | the default look and every selectable customization choice |
+| `GET /characters/{race}/{sex}?models=hd\|sd&classId=` | the default look (with `mountScaleOther`, how much the body scales a mount it rides) and every selectable customization choice |
 | `GET /items/search?q=&slot=&quality=&limit=&offset=&unnamed=&newInForever=` | item search. Items with no name are left out unless `unnamed=1`, though an exact item ID still finds one. `newInForever=1` keeps only items Forever added. Total in `X-Total-Count` |
 | `GET /sets/search?q=&limit=&offset=` | item set search by set name, piece name or set ID. Total in `X-Total-Count` |
 | `GET /sets/notable?race=&class=` | the race's notable PvP and tier sets, then the sets new in Forever, for one class or every class it can be |
@@ -58,6 +58,7 @@ matching HTTP status. Until an install is selected, every data endpoint answers 
 | `GET /sets/pieces` | every set piece's item ID, so equipping a set can take off the one worn before |
 | `GET /titles`, `GET /names` | the game's titles and random-name lists |
 | `GET /forms` | druid forms per race, their colors, and every animation of each form model |
+| `GET /mounts` | the mounts, sorted by name, with their models, skins and display scale, `mountScaleOtherIndex` (which of the rider's `mountScaleOther` values scales the mount, so a Tauren rides a bigger one), `newInForever` on those Classic Era doesn't have, `locked` on those whose model the build can't read yet (unreleased models ship encrypted), and each mount model's riding animations (moving, the jump's parts and `MountSpecial`; never attacks, hits or death). Empty for a build without the `Mount` tables |
 | `GET /items/{itemId}/resolved?race=&sex=&models=` | what one item draws on one race and sex. `404` when the item has no visual |
 | `GET`, `PUT /assistant/settings` | the prompt box's provider, model and key, saved to `settings.json` in the config folder, readable only by its owner. The key itself is never returned |
 | `POST /assistant/test` | one short request with the saved settings |

@@ -4,7 +4,7 @@
 import type { Backend } from './backend'
 import { ApiError } from './errors'
 import { searchItemsIn, searchSetsIn, toSetResult, type BundleItem, type BundleSet } from './search'
-import type { BaseLook, CharactersResponse, FormsResponse, ItemSetResult, RaceNames, ResolvedItem, SetGroup, Status, TitleInfo, WeaponGroup } from './types'
+import type { BaseLook, CharactersResponse, FormsResponse, ItemSetResult, MountsResponse, RaceNames, ResolvedItem, SetGroup, Status, TitleInfo, WeaponGroup } from './types'
 
 export interface StaticConfig {
   /** Where the bundle is served, such as /bundle or https://assets.example.com. */
@@ -94,6 +94,10 @@ export function createStaticBackend(config: StaticConfig): StaticBackend {
     // forms.json is optional; a bundle baked before druid forms has none.
     async getForms() {
       return orMissing(build('forms.json') as Promise<FormsResponse>, { build: (await loadCurrent()).build, forms: [], animations: {} })
+    },
+    // mounts.json is optional; a bundle baked before mounts has none.
+    async getMounts() {
+      return orMissing(build('mounts.json') as Promise<MountsResponse>, { build: (await loadCurrent()).build, mounts: [], animations: {} })
     },
 
     async getResolvedItem(itemId, race, sex, models): Promise<ResolvedItem | null> {

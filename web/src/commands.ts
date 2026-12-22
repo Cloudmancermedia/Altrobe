@@ -10,6 +10,7 @@ import {
 } from './look/look'
 import { randomCustomization } from './viewer/customize'
 import { isSlotName, type SlotName } from './viewer/dress'
+import { findMount, SHARED_MOVES } from './viewer/mount'
 import type { AppState, Store } from './store'
 
 export type Result = { look: Look; error?: undefined } | { look?: undefined; error: string }
@@ -63,13 +64,13 @@ export function setPieceSlots(items: Look['items'], setPieces: ReadonlySet<numbe
 export function characterLook(look: Look, index: number): Look {
   const c = index > 0 ? look.compare[index - 1] : undefined
   if (!c) return look
-  const { identity: _, anim: mainAnim, sheathed: mainSheathed, sheatheOnBack: mainOnBack, autoRotate: mainRotate, form: _f, formChoice: _c, ...rest } = look
+  const { identity: _, anim: mainAnim, sheathed: mainSheathed, sheatheOnBack: mainOnBack, autoRotate: mainRotate, form: _f, formChoice: _c, mount: _m, ...rest } = look
   const anim = c.anim ? (c.anim === 'Stand' ? undefined : c.anim) : mainAnim
   const sheathed = ownSheathing(c) ? c.sheathed : mainSheathed, onBack = ownSheathing(c) ? c.sheatheOnBack : mainOnBack
   const autoRotate = ownSheathing(c) ? c.autoRotate : mainRotate
   return {
     ...rest, race: c.race, sex: c.sex, models: c.models, custom: c.custom ?? {}, items: c.items ?? look.items, hide: c.items ? c.hide ?? [] : look.hide, compare: [],
-    ...(c.form ? { form: c.form } : {}), ...(c.formChoice ? { formChoice: c.formChoice } : {}),
+    ...(c.form ? { form: c.form } : {}), ...(c.formChoice ? { formChoice: c.formChoice } : {}), ...(c.mount ? { mount: c.mount } : {}),
     ...(c.identity ? { identity: c.identity } : {}), ...(anim ? { anim } : {}), ...(sheathed ? { sheathed } : {}), ...(onBack ? { sheatheOnBack: onBack } : {}), ...(autoRotate ? { autoRotate } : {}),
   }
 }
@@ -189,14 +190,15 @@ export const transitions = {
     return { look: next }
   },
 
-  /** Takes everything off, stops the animation and removes the side-by-side characters. The character and its customizations stay. */
+  /** Takes everything off, stops the animation, gets off the mount and removes the side-by-side characters. The character and its customizations stay. */
   clearAll(look: Look): Result {
-    return { look: { ...look, items: {}, hide: [], anim: undefined, compare: [] } }
+    return { look: { ...look, items: {}, hide: [], anim: undefined, mount: undefined, compare: [] } }
   },
 
   /**
    * Customization option IDs belong to one body model, so changing race, sex, models or form clears them.
-   * With `form`, the race's druid form shows instead of its body; a form's color is the race's own.
+   * With `form`, the race's druid form shows instead of its body; a form's color is the race's own. A
+   * form gets off its mount; any race keeps it.
    */
   setCharacter(look: Look, race: number, sex: number, models: ModelSet = look.models, characters?: CharactersResponse | null, form?: Form): Result {
     const err = characterError(characters, race, sex, models)
@@ -206,7 +208,7 @@ export const transitions = {
     const next: Look = { ...look, race, sex: sex as 0 | 1, models, custom: same ? look.custom : {} }
     delete next.form
     delete next.formChoice
-    if (form) next.form = form
+    if (form) { next.form = form; delete next.mount }
     if (form && look.formChoice && look.race === race && look.form === form) next.formChoice = look.formChoice
     return { look: next }
   },
@@ -216,6 +218,19 @@ export const transitions = {
     if (!look.form) return { error: 'this character is not in a druid form' }
     if (!isId(choiceId)) return { error: `not a choice ID: ${choiceId}` }
     return { look: { ...look, formChoice: choiceId } }
+  },
+
+  /** Puts the character on a mount (a Mount ID, MountChoice.mountId), or off it with null. */
+  setMount(look: Look, mountId: number | null): Result {
+    if (mountId !== null && !isId(mountId)) return { error: `not a Mount ID: ${mountId}` }
+    if (mountId !== null && look.form) return { error: 'a druid form cannot ride' }
+    const next = { ...look }
+    delete next.mount
+    // Getting on or off keeps only a movement both can play; switching mounts keeps the animation.
+    if ((look.mount === undefined) !== (mountId === null) && next.anim && !SHARED_MOVES.has(next.anim)) delete next.anim
+    if (mountId === null) return { look: next }
+    // Getting on sheathes the weapons, as in the game; switching mounts keeps weapons drawn again by hand.
+    return { look: { ...next, mount: mountId, ...(look.mount ? {} : { sheathed: true }) } }
   },
 
   /** `options` are the main character's, from its base look; without them only the IDs' shape is checked. */
@@ -365,6 +380,8 @@ export const transitions = {
     delete next.formChoice
     if (after.form) next.form = after.form
     if (after.formChoice) next.formChoice = after.formChoice
+    delete next.mount
+    if (after.mount) next.mount = after.mount
     if (Object.keys(after.custom).length) next.custom = after.custom
     else delete next.custom
     if (after.identity && Object.keys(after.identity).length) next.identity = after.identity
@@ -485,6 +502,7 @@ export function createCommands({ store, searchItems, appUrl, titles, searchSets,
       set_visibility: (slot: SlotName | string, visible: boolean) => onSelected((l) => transitions.setVisibility(l, slot, visible)),
       set_character: (race: number, sex: number, models?: ModelSet, form?: Form) => onSelected((l) => transitions.setCharacter(l, race, sex, models ?? l.models, characters(), form)),
       set_form_color: (choiceId: number) => onSelected((l) => transitions.setFormColor(l, choiceId)),
+      set_mount: (mountId: number | null) => onSelected((l) => transitions.setMount(l, mountId)),
       set_customization: (optionId: number, choiceId: number, options: CustomizationOption[] | null) => onSelected((l) => transitions.setCustomization(l, optionId, choiceId, options)),
       randomize_customization: (options: CustomizationOption[] | null) => onSelected((l) => transitions.randomizeCustomization(l, options)),
       reset_customization: () => onSelected((l) => transitions.resetCustomization(l)),
@@ -503,6 +521,15 @@ export function createCommands({ store, searchItems, appUrl, titles, searchSets,
     set_sheathe_on_back: (onBack: boolean) => apply(transitions.setSheatheOnBack(look(), onBack)),
     set_identity: (change: Parameters<typeof transitions.setIdentity>[1]) => apply(transitions.setIdentity(look(), change)),
     set_animation: (name: string) => apply(transitions.setAnimation(look(), name, store.get().animations)),
+    /** Every mount, for the AI; locked ones (unreleased models) can't be shown yet. */
+    list_mounts: () => store.get().mounts.map((m) => ({ mountId: m.mountId, name: m.name, ...(m.newInForever ? { newInForever: true } : {}), ...(m.locked ? { locked: true } : {}) })),
+    /** Puts a character (0 the main one, n the nth side-by-side one) on a mount by name or Mount ID; null gets it off. */
+    set_mount: (mount: string | number | null, character = 0): Result => {
+      if (mount === null) return apply(transitions.editCharacter(look(), character, (l) => transitions.setMount(l, null)))
+      const found = findMount(store.get().mounts, mount)
+      if ('error' in found) return { error: found.error }
+      return apply(transitions.editCharacter(look(), character, (l) => transitions.setMount(l, found.mount.mountId)))
+    },
     /** Replaces the whole look, e.g. from a saved file. Returns the notices from reading it. */
     open_look: (input: unknown): { look: Look | null; notices: string[] } => {
       const r = normalizeLook(input, { characters: characters()?.races.flatMap((x) => x.sexes.map((s) => ({ race: x.race, sex: s.sex }))) })

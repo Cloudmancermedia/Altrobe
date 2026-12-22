@@ -185,6 +185,26 @@ test('sheathed weapons can go on the hip or the back, and a reload keeps the cho
   await expect(page.getByRole('radiogroup', { name: 'Sheathe one-handers on' }).getByRole('radio', { name: 'Back' })).toHaveAttribute('aria-checked', 'true')
 })
 
+test('Dismount shows only on a mount and takes the character off it, and so does Clear all', async ({ page }) => {
+  await openApp(page)
+  const picker = page.getByLabel('Ride', { exact: true })
+  const mount = () => call(page, (h) => (h.commands.get_look() as { mount?: number }).mount)
+  const dismount = page.getByRole('button', { name: 'Dismount' })
+  await expect(dismount).toHaveCount(0)
+  await picker.selectOption({ label: 'Brown Horse' })
+  await expect.poll(mount).toBeTruthy()
+  await dismount.click()
+  await expect.poll(mount).toBeUndefined()
+  await expect(picker).toHaveValue('')
+  await expect(dismount).toHaveCount(0)
+
+  // A mount alone is something to clear.
+  await picker.selectOption({ label: 'Brown Horse' })
+  await expect.poll(mount).toBeTruthy()
+  await page.getByRole('button', { name: 'Clear all' }).click()
+  await expect.poll(mount).toBeUndefined()
+})
+
 test('the Animation list reads in plain words, grouped, and picking one plays the game\'s animation', async ({ page }) => {
   await openApp(page)
   const anim = page.getByLabel('Animation', { exact: true })

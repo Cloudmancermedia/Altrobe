@@ -130,7 +130,8 @@ public sealed class SetCatalog
 
     static int MaskOf(IEnumerable<int> classIds) => classIds.Aggregate(0, (m, c) => m | (1 << (c - 1)));
 
-    static TValue Resource<TValue>(string name) where TValue : new()
+    // A JSON file shipped in this assembly (Altrobe.Core.csproj, EmbeddedResource).
+    internal static TValue Resource<TValue>(string name) where TValue : new()
     {
         using var s = typeof(SetCatalog).Assembly.GetManifestResourceStream(name)!;
         return JsonSerializer.Deserialize<TValue>(s) ?? new TValue();

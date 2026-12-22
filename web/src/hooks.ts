@@ -1,8 +1,9 @@
-import { useEffect, useState } from 'react'
-import { getBaseLook, getForms, getResolvedItem, getTitles } from './api/client'
-import type { AnimationInfo, BaseLook, FormsResponse, ModelSet, TitleInfo } from './api/types'
+import { useEffect, useMemo, useState } from 'react'
+import { getBaseLook, getForms, getMounts, getResolvedItem, getTitles } from './api/client'
+import type { AnimationInfo, BaseLook, FormsResponse, ModelSet, MountsResponse, TitleInfo } from './api/types'
 import type { Look } from './look/look'
 import { formChoiceFor } from './viewer/form'
+import { ridingChoices } from './viewer/mount'
 
 /** The base look for a character, or null while it loads or when it cannot be loaded. */
 export function useBaseLook(race: number, sex: number, models: ModelSet, enabled = true): BaseLook | null {
@@ -47,10 +48,26 @@ export function useForms(): FormsResponse | null {
   return forms
 }
 
-/** A character's animations: its body model's, or in a druid form the form model's. */
-export function useAnimations(look: Pick<Look, 'race' | 'sex' | 'models' | 'form' | 'formChoice'>, enabled = true): AnimationInfo[] | null {
-  const base = useBaseLook(look.race, look.sex, look.models, enabled && !look.form)
+/** The build's mounts, loaded once; null until they arrive or when they cannot be loaded. */
+export function useMounts(): MountsResponse | null {
+  const [mounts, setMounts] = useState<MountsResponse | null>(null)
+  useEffect(() => { getMounts().then(setMounts, () => setMounts(null)) }, [])
+  return mounts
+}
+
+/**
+ * A character's animations: its body model's, in a druid form the form model's, and on a mount the
+ * mount's, since the mount plays them while the rider holds the Mount pose.
+ */
+export function useAnimations(look: Pick<Look, 'race' | 'sex' | 'models' | 'form' | 'formChoice' | 'mount'>, enabled = true): AnimationInfo[] | null {
+  const riding = !look.form && !!look.mount
+  const base = useBaseLook(look.race, look.sex, look.models, enabled && !look.form && !riding)
   const forms = useForms()
+  const mounts = useMounts()
+  const mount = riding ? mounts?.mounts.find((m) => m.mountId === look.mount) : undefined
+  const mountList = mount && mounts?.animations[mount.modelFileDataId]
+  const ridden = useMemo(() => mountList ? ridingChoices(mountList) : NO_ANIMATIONS, [mountList])
+  if (riding) return mounts ? ridden : null
   if (!look.form) return base?.animations ?? null
   const found = forms && formChoiceFor(forms, look)
   return found ? forms.animations[found.choice.modelFileDataId] ?? NO_ANIMATIONS : null

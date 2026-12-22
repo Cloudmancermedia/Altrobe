@@ -327,7 +327,7 @@ export function ClearButtons({ look }: { look: Look }) {
       <button type="button" disabled={!worn} onClick={clearSetPieces}>Clear set pieces</button>
       <button type="button" disabled={!outfits.some((items) => WEAPON_SLOTS.some((s) => items[s]))} onClick={() => commands.unequip_everyone(WEAPON_SLOTS)}>Clear weapons</button>
       <button type="button" disabled={!moving} onClick={() => commands.stand_everyone()}>Clear animation</button>
-      <button type="button" disabled={!worn && !moving && !look.compare.length} onClick={() => commands.clear_all()}>Clear all</button>
+      <button type="button" disabled={!worn && !moving && !look.mount && !look.compare.length} onClick={() => commands.clear_all()}>Clear all</button>
     </div>
   )
 }

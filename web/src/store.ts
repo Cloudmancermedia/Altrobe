@@ -1,5 +1,5 @@
 import { useSyncExternalStore } from 'react'
-import type { AnimationInfo, CharactersResponse, CustomizationOption, ItemSearchResult, Status } from './api/types'
+import type { AnimationInfo, CharactersResponse, CustomizationOption, ItemSearchResult, MountChoice, Status } from './api/types'
 import { emptyLook, type Look } from './look/look'
 import type { NamePair } from './identity/name-rules'
 import type { HostedPhase, HostedResult } from './assistant/hosted'
@@ -26,6 +26,8 @@ export interface AppState {
   options: CustomizationOption[]
   /** Animations the main character's body model has. */
   animations: AnimationInfo[]
+  /** The build's mounts, for the AI's set_mount; empty until they load or in a bundle without them. */
+  mounts: MountChoice[]
   /** Names and icons for item IDs seen in search results or resolved data. */
   itemInfo: Record<number, ItemInfo>
   /** Offer every class, not only the race's own (a Tauren in priest sets). Remembered in this browser. */
@@ -84,6 +86,7 @@ export const initialState = (): AppState => ({
   defaults: {},
   options: [],
   animations: [],
+  mounts: [],
   itemInfo: {},
   anyClass: readAnyClass(),
   findSlot: null,

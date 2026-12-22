@@ -119,6 +119,9 @@ public sealed record CharacterLook
     // Every geoset in the body mesh. The web app drops choice geosets that are not in it.
     public IReadOnlyList<int> MeshGeosets { get; init; } = [];
     public IReadOnlyList<TextureLayer> Layers { get; init; } = [];
+    // How much the body scales a mount under it (CreatureModelData.MountScaleOther), picked by the mount's
+    // MountScaleOtherIndex: 1.3 and 1.35 on the Tauren male. Empty when the build doesn't have it.
+    public IReadOnlyList<double> MountScaleOther { get; init; } = [];
     // Animations the body model has, by AnimationData ID, with names from AnimationNames.
     public IReadOnlyList<AnimationInfo> Animations { get; init; } = [];
     public IReadOnlyList<OptionInfo> Options { get; init; } = [];
@@ -325,6 +328,7 @@ public sealed class LookResolver
             HdChrModelId = hdChrModelId,
             ModelFileDataId = bodyFdid,
             TextureLayoutId = layoutId,
+            MountScaleOther = [.. _modelData[_displayInfo[model.Int("DisplayID")].Int("ModelID")].Floats("MountScaleOther").Select(v => (double)v)],
             Layout = layout,
             Textures = _materialsByLayout.Of(layoutId).Select(m => new TextureSize(m.Int("TextureType"), m.Int("Width"), m.Int("Height"))).ToList(),
             Sections = _sectionsByLayout.Of(layoutId).Select(ToRect).ToList(),

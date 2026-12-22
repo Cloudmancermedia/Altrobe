@@ -35,6 +35,8 @@ public static class GameTableNames
     public const string ItemSparse = nameof(ItemSparse);
     public const string ItemVisuals = nameof(ItemVisuals);
     public const string ModelFileData = nameof(ModelFileData);
+    public const string Mount = nameof(Mount);
+    public const string MountXDisplay = nameof(MountXDisplay);
     public const string NameGen = nameof(NameGen);
     public const string TextureFileData = nameof(TextureFileData);
 
@@ -45,6 +47,6 @@ public static class GameTableNames
         ChrCustomizationOption, ChrCustomizationReq, ChrModel, ChrModelAltVariant, ChrModelMaterial,
         ChrModelTextureLayer, ChrRaceXChrModel, ChrRaces, ComponentModelFileData, ComponentTextureFileData,
         CreatureDisplayInfo, CreatureModelData, HelmetGeosetData, Item, ItemAppearance, ItemDisplayInfo,
-        ItemDisplayInfoMaterialRes, ItemModifiedAppearance, ItemSet, ItemSparse, ItemVisuals, ModelFileData, NameGen, TextureFileData,
+        ItemDisplayInfoMaterialRes, ItemModifiedAppearance, ItemSet, ItemSparse, ItemVisuals, ModelFileData, Mount, MountXDisplay, NameGen, TextureFileData,
     ];
 }

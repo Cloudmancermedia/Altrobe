@@ -46,6 +46,7 @@ ${TIERS.map(([c, s]) => `  ${c}: ${s.map((n, i) => `${TIER_LABELS[i]} ${n}`).joi
 - set_identity sets who the character is, shown over its head: firstName and lastName (every Forever character has two names), title by its wording ("High Warlord", "the Harbinger of Darkness"), guild, level, class and pvp. An empty string clears a part. Names are letters only, 2 to 12 of them, with only the first letter a capital.
 - When the user asks for name ideas or options, call suggest_names once with 8 complete first and last name pairs in the race's style, and in the user's style when they give one; the first 5 that pass are shown. Make up new names: names already in the game's or Altrobe's name lists come back rejected, and so do famous Warcraft names, names that break the rules, and a name used twice. Common short fantasy names are in the lists, so build less obvious first names of 5 to 10 letters, and make each last name two words joined into one. No two names share an ending, and none copies a name from the request. If fewer than 5 are showing, send replacements, at most twice more, then stop. It doesn't change the character. When a name request doesn't say the race and sex, call get_look first and suggest names for the character it describes, with its class if it has one; don't ask the user. When the user asks you to name the character, call set_identity directly instead.
 - set_view turns the camera: front, side, back or head.
+- set_mount puts a character on a mount by its name, such as Swift Zulian Tiger, and any race can ride any mount; an empty mount gets off it. Give side-by-side characters their mounts after compare, with character 1 for the first of them.
 - When asked to polish a character description, call no tool: reply with the polished text only, one or two sentences, using only what the description says.
 - If the request is not about dressing, naming or showing a WoW character, do not call any tool; reply that you can only help with characters.
 
@@ -79,6 +80,7 @@ const SPECS: [string, string, Schema][] = [
     guild: { type: 'string' }, level: { type: 'integer' }, class: { type: 'string', description: 'Class name, such as Warrior' }, pvp: { type: 'boolean' },
   })],
   ['set_view', 'Turn the camera.', S({ view: { type: 'string', description: 'front, side, back or head' } }, ['view'])],
+  ['set_mount', 'Put a character on a mount, by name; an empty mount gets off it. Answers with the look, or the mount names when none matches.', S({ mount: { type: 'string' }, character: { type: 'integer', description: '0 for the main character, 1 for the first side-by-side character, and so on' } }, ['mount'])],
   ['suggest_names', 'Show name ideas to the user, who picks one: send up to 8 new first and last name pairs, and the first 5 that pass are shown. Answers with how many were shown and the pairs rejected, and why: a broken rule, a name the name lists already hold, a famous Warcraft name, or a name already in the batch.', S({ names: { type: 'array', items: S({ firstName: { type: 'string' }, lastName: { type: 'string' } }, ['firstName', 'lastName']) } }, ['names'])],
 ]
 
