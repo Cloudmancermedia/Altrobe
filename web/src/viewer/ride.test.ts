@@ -49,25 +49,28 @@ describe('ride', () => {
     expect(c.root.getObjectByName('attachment_11')!.parent!.parent).toBe(rider.root)
   })
 
-  test('the rider stays still while the mount moves under it', () => {
+  test('the rider rises and falls with the seat but does not drift with it', () => {
     const rider = fake({})
     const mount = fake({ attachment_0: [0, 3, 0] })
+    const seat = mount.root.getObjectByName('attachment_0')!
+    mount.update = vi.fn((dt: number) => { seat.position.x += dt; seat.position.y += dt; seat.position.z -= dt })
     const c = ride(rider, mount, 1)
     c.update(0.5)
     c.root.updateMatrixWorld(true)
-    expect(world(rider.root).y).toBeCloseTo(3)
+    expect(world(rider.root).toArray().map((v) => +v.toFixed(5) + 0)).toEqual([0, 3.5, 0])
     expect(rider.update).toHaveBeenCalledWith(0.5)
   })
 
-  test('the rider sits where the seat is on average over the mount\'s animation', () => {
+  test('the rider sits over where the seat is on average across the mount\'s animation', () => {
     const mount = fake({ attachment_0: [0, 3, 0] })
     const seat = mount.root.getObjectByName('attachment_0')!
-    mount.setTime = vi.fn((t: number) => { seat.position.y = 3 + t })
+    mount.setTime = vi.fn((t: number) => { seat.position.x = t })
     mount.turn = () => ({ index: 0, time: 0, duration: 1 })
     const rider = fake({})
     const c = ride(rider, mount, 1)
     c.root.updateMatrixWorld(true)
-    expect(world(rider.root).y).toBeCloseTo(3 + 7 / 16)
+    expect(world(rider.root).x).toBeCloseTo(7 / 16)
+    expect(world(rider.root).y).toBeCloseTo(3)
   })
 
   test('the airborne clip lifts mount and rider together along the jump\'s arc, then sets them down', () => {

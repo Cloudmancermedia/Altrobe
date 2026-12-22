@@ -30,9 +30,10 @@ export function ride(rider: Character, mount: Character, scale: number, airborne
   const seat = mount.root.getObjectByName('attachment_0')
   if (!seat) notices.push('the mount model has no seat (attachment 0); the rider stands beside it')
 
-  // As in the game, the rider holds still while the mount moves under them: they sit where the seat is
-  // on average over the mount's first clip, facing its average heading. No scale, so the mount's display
-  // scale and any bone scale don't resize the rider. Set rather than parented so the rider stays first.
+  // As in the game, the rider bobs with the seat's height but never tilts or drifts with it: they sit over
+  // where the seat is on average across the mount's first clip, facing its average heading. No scale, so
+  // the mount's display scale and any bone scale don't resize the rider. Set rather than parented so the
+  // rider stays first.
   rider.root.matrixAutoUpdate = false
   const rest = new THREE.Vector3(), turn = new THREE.Quaternion()
   if (seat) {
@@ -57,11 +58,12 @@ export function ride(rider: Character, mount: Character, scale: number, airborne
     const u = Math.min(Math.max(now.time / now.duration, 0), 1)
     return 4 * jumpHeight(now.duration) * u * (1 - u)
   }
-  const at = new THREE.Vector3()
+  const at = new THREE.Vector3(), toRoot = new THREE.Matrix4()
   const place = () => {
-    const h = lift()
-    mount.root.position.y = h
-    rider.root.matrix.compose(at.copy(rest).setY(rest.y + h), turn, unit)
+    mount.root.position.y = lift()
+    root.updateMatrixWorld(true)
+    const height = seat ? at.setFromMatrixPosition(toRoot.copy(root.matrixWorld).invert().multiply(seat.matrixWorld)).y : rest.y
+    rider.root.matrix.compose(at.copy(rest).setY(height), turn, unit)
     root.updateMatrixWorld(true)
   }
   place()
