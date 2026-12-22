@@ -29,6 +29,15 @@ describe('mountCharacter', () => {
     expect(m.baseLook.animations).toEqual([])
   })
 
+  test('a bigger rider scales the mount under it by the value its mount picks, and others leave it as is', () => {
+    const tauren = [1.3, 1.35]
+    expect(mountCharacter(mounts, 71, { race: 6, sex: 0, models: 'hd' }, tauren)!.scale).toBeCloseTo(0.6 * 1.3)
+    const picksSecond = { ...mounts, mounts: [{ ...mounts.mounts[0], mountScaleOtherIndex: 1 }] }
+    expect(mountCharacter(picksSecond, 6, { race: 6, sex: 0, models: 'hd' }, tauren)!.scale).toBeCloseTo(1.35)
+    expect(mountCharacter(mounts, 71, { race: 6, sex: 0, models: 'hd' }, [])!.scale).toBe(0.6)
+    expect(mountCharacter(mounts, 71, { race: 6, sex: 0, models: 'hd' })!.scale).toBe(0.6)
+  })
+
   test('a mount the build does not have is none, and a locked one says why', () => {
     expect(mountCharacter(mounts, 999, { race: 2, sex: 0, models: 'hd' })).toBeNull()
     expect(mountNotice(mounts, 999)).toBe('mount 999 is not in this build; showing the character on foot')

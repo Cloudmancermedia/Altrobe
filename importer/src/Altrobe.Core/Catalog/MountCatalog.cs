@@ -15,6 +15,8 @@ public sealed record MountChoice(int MountId, string Name, int ModelFileDataId, 
 {
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] public bool NewInForever { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] public bool Locked { get; init; }
+    // Which of its rider's CharacterLook.MountScaleOther values scales it (CreatureModelData.MountScaleOtherIndex).
+    public int MountScaleOtherIndex { get; init; }
 }
 
 // Every mount, and the animations of each mount model, by FileDataID.
@@ -69,6 +71,7 @@ public sealed class MountCatalog(ITables t, IReadOnlySet<int>? classicSpells = n
             drawn.Add((display.Int("ID"), new MountChoice(mount.Int("ID"), name, model.Int("FileDataID"), textures, scale)
             {
                 NewInForever = !_classicSpells.Contains(mount.Int("SourceSpellID")),
+                MountScaleOtherIndex = model.Int("MountScaleOtherIndex"),
             }));
         }
 

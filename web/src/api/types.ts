@@ -169,6 +169,8 @@ export interface MountChoice {
   textures: number[]
   /** The size the game draws the mount at (the creature display's scale times its model's). */
   scale: number
+  /** Which of its rider's BaseLook.mountScaleOther values scales it. Absent in older bundles: 0. */
+  mountScaleOtherIndex?: number
   /** Classic Era doesn't have the spell it comes from. Absent when false. */
   newInForever?: boolean
   /** Its model can't be read from this build: unreleased models ship encrypted. Absent when false. */
@@ -196,6 +198,8 @@ export interface BaseLook {
   chrModelId: number
   modelFileDataId: number
   textureLayoutId: number
+  /** How much this body scales a mount it rides, picked by MountChoice.mountScaleOtherIndex. Absent in older bundles. */
+  mountScaleOther?: number[]
   layout?: { ID: number; Width: number; Height: number }
   choices: LookChoice[]
   geosets: number[]

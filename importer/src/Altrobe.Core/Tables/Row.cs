@@ -28,6 +28,14 @@ public sealed class Row
         _ => 0,
     };
 
+    public float[] Floats(string column) => _get(column) switch
+    {
+        null or string => [],
+        IEnumerable e => e.Cast<object?>().Select(v => v is IConvertible c ? System.Convert.ToSingle(c) : 0f).ToArray(),
+        IConvertible c => [System.Convert.ToSingle(c)],
+        _ => [],
+    };
+
     public int[] Ints(string column) => _get(column) switch
     {
         null => [],

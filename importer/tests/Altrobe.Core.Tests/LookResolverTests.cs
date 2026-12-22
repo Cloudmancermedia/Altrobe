@@ -23,7 +23,7 @@ public class LookResolverTests
                 R(("ID", HdModel), ("DisplayID", 51), ("CharComponentTextureLayoutID", HdLayout)),
                 R(("ID", SdModel), ("DisplayID", 52), ("CharComponentTextureLayoutID", SdLayout)))
             .Add(GameTableNames.CreatureDisplayInfo, R(("ID", 51), ("ModelID", 61)), R(("ID", 52), ("ModelID", 62)))
-            .Add(GameTableNames.CreatureModelData, R(("ID", 61), ("FileDataID", HdBody)), R(("ID", 62), ("FileDataID", SdBody)))
+            .Add(GameTableNames.CreatureModelData, R(("ID", 61), ("FileDataID", HdBody), ("MountScaleOther", new[] { 1.3f, 1.35f })), R(("ID", 62), ("FileDataID", SdBody)))
             .Add(GameTableNames.CharComponentTextureLayouts, R(("ID", HdLayout), ("Width", 2048), ("Height", 1024)), R(("ID", SdLayout), ("Width", 1024), ("Height", 1024)))
             .Add(GameTableNames.ChrModelMaterial,
                 R(("ID", 1), ("CharComponentTextureLayoutsID", HdLayout), ("TextureType", 1), ("Width", 2048), ("Height", 1024)),
@@ -132,6 +132,13 @@ public class LookResolverTests
 
     static CharacterLook Look(ModelSet set = ModelSet.Hd, int classId = Warrior) =>
         new LookResolver(Tables()).Resolve(Orc, Male, classId, set, fdid => fdid == HdBody ? HdMesh : SdMesh)!;
+
+    [Fact]
+    public void TheLookCarriesHowMuchItsBodyScalesAMountUnderIt()
+    {
+        Assert.Equal([1.3, 1.35], Look(ModelSet.Hd).MountScaleOther.Select(v => Math.Round(v, 3)));
+        Assert.Empty(Look(ModelSet.Sd).MountScaleOther);
+    }
 
     [Fact]
     public void PicksTheFirstEligibleChoicePerOptionIncludingHiddenOptions()

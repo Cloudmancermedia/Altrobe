@@ -40,7 +40,7 @@ export async function prepareCharacter(spec: CharacterSpec, look: Look, main: bo
     formNotices.push(`race ${spec.race} has no ${spec.form} form; showing its body`)
   }
   const [baseLook, mount] = await Promise.all([getBaseLook(spec.race, spec.sex, spec.models), spec.mount ? getMounts() : null])
-  const mounted = mount && spec.mount ? mountCharacter(mount, spec.mount, spec) : null
+  const mounted = mount && spec.mount ? mountCharacter(mount, spec.mount, spec, baseLook.mountScaleOther) : null
   if (mount && spec.mount && !mounted) formNotices.push(mountNotice(mount, spec.mount))
   const ids = [...new Set(Object.values(look.items))] as number[]
   const resolvedList = await Promise.all(ids.map(async (id) => [id, await getResolvedItem(id, spec.race, spec.sex, spec.models)] as const))

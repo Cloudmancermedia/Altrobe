@@ -9,7 +9,10 @@ import type { CharacterSpec } from './prepare'
 const SKIN_SLOTS = [11, 12, 13]
 
 /** The mount's base look, dressing and display scale, or null when the build has no such mount. */
-export function mountCharacter(mounts: MountsResponse, mountId: number, spec: Pick<CharacterSpec, 'race' | 'sex' | 'models'>): { baseLook: BaseLook; dressed: Dressed; scale: number } | null {
+/** @param riderScales  the rider body's BaseLook.mountScaleOther: how much it scales a mount under it (Tauren are bigger) */
+export function mountCharacter(
+  mounts: MountsResponse, mountId: number, spec: Pick<CharacterSpec, 'race' | 'sex' | 'models'>, riderScales: number[] = [],
+): { baseLook: BaseLook; dressed: Dressed; scale: number } | null {
   const mount = mounts.mounts.find((m) => m.mountId === mountId)
   if (!mount || mount.locked) return null
   const replaceableTextures: Record<number, number> = {}
@@ -22,7 +25,7 @@ export function mountCharacter(mounts: MountsResponse, mountId: number, spec: Pi
       animations: mounts.animations[mount.modelFileDataId] ?? [],
     },
     dressed: { layers: [], geosets: [], geosetChanges: [], replaceableTextures, attachments: [], notes: [] },
-    scale: mount.scale,
+    scale: mount.scale * (riderScales[mount.mountScaleOtherIndex ?? 0] ?? 1),
   }
 }
 

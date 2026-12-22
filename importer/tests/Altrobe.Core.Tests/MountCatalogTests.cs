@@ -16,14 +16,14 @@ public class MountCatalogTests
 
         // A mount drawn by one creature display. mountHeight 0 is a model with no seat.
         public Fixture Mount(int mountId, string name, int displayId, int model = 500, int[]? textures = null,
-            float displayScale = 1, float modelScale = 1, float mountHeight = 1.9f, int spell = 0)
+            float displayScale = 1, float modelScale = 1, float mountHeight = 1.9f, int spell = 0, int riderScaleIndex = 0)
         {
             var row = ++_row;
             _t.Add(GameTableNames.Mount, R(("ID", mountId), ("Name_lang", name), ("SourceSpellID", spell)))
                 .Add(GameTableNames.MountXDisplay, R(("ID", row), ("MountID", mountId), ("CreatureDisplayInfoID", displayId)))
                 .Add(GameTableNames.CreatureDisplayInfo, R(("ID", displayId), ("ModelID", row), ("CreatureModelScale", displayScale),
                     ("TextureVariationFileDataID", textures ?? [600, 0, 0, 0])))
-                .Add(GameTableNames.CreatureModelData, R(("ID", row), ("FileDataID", model), ("ModelScale", modelScale), ("MountHeight", mountHeight)));
+                .Add(GameTableNames.CreatureModelData, R(("ID", row), ("FileDataID", model), ("ModelScale", modelScale), ("MountHeight", mountHeight), ("MountScaleOtherIndex", riderScaleIndex)));
             return this;
         }
 
@@ -50,6 +50,13 @@ public class MountCatalogTests
         Assert.Equal((70, 510), (kodo.MountId, kodo.ModelFileDataId));
         Assert.Equal([610, 611, 0], kodo.Textures);
         Assert.Equal(0.6, kodo.Scale, 3);
+    }
+
+    [Fact]
+    public void EachMountSaysWhichOfItsRidersScalesToUse()
+    {
+        var mounts = new Fixture().Mount(6, "Brown Horse", 2000).Mount(70, "Riding Kodo", 2001, riderScaleIndex: 1).Catalog().All();
+        Assert.Equal([0, 1], mounts.Select(m => m.MountScaleOtherIndex));
     }
 
     [Fact]
