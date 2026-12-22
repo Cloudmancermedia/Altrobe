@@ -131,12 +131,6 @@ public static class BundleBaker
         "SpellCastDirected", "SpellCastOmni", "EmoteRoar", "EmoteDance",
     ]);
 
-    // Mounts: what the mount does while its rider holds the Mount pose, and the rear-up (MountSpecial).
-    public static readonly IReadOnlyList<int> MountAnimations = Ids([
-        "Stand", "Walk", "Run", "Walkbackwards", "ShuffleLeft", "ShuffleRight", "Sprint", "JumpStart", "Jump", "JumpEnd", "JumpLandRun",
-        "MountSpecial",
-    ]);
-
     static List<int> Ids(IEnumerable<string> names) =>
         names.Select(n => Enumerable.Range(0, AnimationNames.Count).First(i => AnimationNames.Name(i) == n)).ToList();
 
@@ -187,7 +181,7 @@ public static class BundleBaker
         log?.Invoke($"{formSet.Forms.Count} druid forms");
 
         var mountSet = await source.MountsAsync();
-        var mountAnimations = mountSet.Animations.ToDictionary(m => m.Key, m => (IReadOnlyList<AnimationInfo>)m.Value.Where(a => MountAnimations.Contains(a.Id)).ToList());
+        var mountAnimations = MountCatalog.Offered(mountSet.Animations);
         foreach (var m in mountSet.Mounts)
         {
             models.Add(m.ModelFileDataId);

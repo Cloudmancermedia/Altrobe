@@ -203,7 +203,7 @@ public class BundleBakerTests : IDisposable
         Assert.Equal(9, r.Manifest.Counts["animations"]);
     }
 
-    static int Anim(string name) => BundleBaker.FormAnimations.Concat(BundleBaker.Animations).Concat(BundleBaker.MountAnimations).First(i => AnimationNames.Name(i) == name);
+    static int Anim(string name) => BundleBaker.FormAnimations.Concat(BundleBaker.Animations).Concat(MountCatalog.Animations).First(i => AnimationNames.Name(i) == name);
 
     [Fact]
     public async Task DruidFormsAreBakedWithTheirModelsColorsAndShortListOfAnimations()

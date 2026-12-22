@@ -62,17 +62,35 @@ export function findMount(mounts: MountChoice[], query: string | number): { moun
 
 const named = (list: AnimationInfo[], name: string) => list.find((a) => a.name.toLowerCase() === name.toLowerCase())
 
+// The jump's parts, which the Animation list leaves out: Jump plays them all (rideAnimations).
+const JUMP_PARTS = new Set(['jumpstart', 'jumpend', 'jumplandrun'])
+
+/** A mount's animations as the Animation list offers them. */
+export function ridingChoices(list: AnimationInfo[]): AnimationInfo[] {
+  return list.filter((a) => !JUMP_PARTS.has(a.name.toLowerCase()))
+}
+
+/** Movements a character plays on foot and on a mount alike, so getting on or off keeps them. */
+export const SHARED_MOVES = new Set(['Stand', 'Walk', 'Run', 'Walkbackwards', 'ShuffleLeft', 'ShuffleRight', 'Sprint', 'Jump'])
+
 /**
  * The animation IDs a mounted character plays: the rider holds the Mount pose while the mount plays the
  * chosen animation (it stands when none is chosen), except MountSpecial, the rear-up, which both play.
- * Undefined means Stand.
+ * Jump is a running jump, its parts in turn: run, take off, in the air, land into the run (or land);
+ * `airborne` is the in-air part's place in that list, for ride() to lift.
+ * An empty mount list means Stand.
  */
-export function rideAnimations(anim: string | undefined, rider: AnimationInfo[], mount: AnimationInfo[]): { rider?: number; mount?: number; notices: string[] } {
+export function rideAnimations(anim: string | undefined, rider: AnimationInfo[], mount: AnimationInfo[]): { rider?: number; mount: number[]; airborne?: number; notices: string[] } {
   const notices: string[] = []
   const special = anim?.toLowerCase() === 'mountspecial'
   const pose = (special && named(rider, 'MountSpecial')) || named(rider, 'Mount')
   if (!pose) notices.push('the rider has no Mount animation; it stands')
   const played = anim ? named(mount, anim) : undefined
   if (anim && !played) notices.push(`the mount has no ${anim} animation; it stands`)
-  return { rider: pose?.id, mount: played?.id, notices }
+  const ids = !played ? []
+    : played.name.toLowerCase() === 'jump'
+      ? [named(mount, 'Run'), named(mount, 'JumpStart'), played, named(mount, 'JumpLandRun') ?? named(mount, 'JumpEnd')].filter((a) => !!a).map((a) => a.id)
+      : [played.id]
+  const airborne = played && played.name.toLowerCase() === 'jump' ? ids.indexOf(played.id) : -1
+  return { rider: pose?.id, mount: ids, ...(airborne >= 0 ? { airborne } : {}), notices }
 }

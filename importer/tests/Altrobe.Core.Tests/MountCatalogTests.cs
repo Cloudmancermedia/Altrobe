@@ -1,4 +1,5 @@
 using Altrobe.Core.Catalog;
+using Altrobe.Core.Resolve;
 using Altrobe.Core.Tables;
 using static Altrobe.Core.Tests.Fake;
 
@@ -118,5 +119,17 @@ public class MountCatalogTests
     {
         var tables = new StrictTables(new InMemoryTables(), GameTableNames.CreatureDisplayInfo, GameTableNames.CreatureModelData);
         Assert.Empty(new MountCatalog(tables).All());
+    }
+    [Fact]
+    public void OffersOnlyWhatAMountDoesUnderItsRiderAndKeepsModelsWithNone()
+    {
+        var all = new Dictionary<int, IReadOnlyList<AnimationInfo>>
+        {
+            [500] = [new(0, "Stand"), new(1, "Death"), new(5, "Run"), new(16, "AttackUnarmed"), new(38, "Jump"), new(94, "MountSpecial")],
+            [501] = [new(1, "Death")],
+        };
+        var offered = MountCatalog.Offered(all);
+        Assert.Equal(["Stand", "Run", "Jump", "MountSpecial"], offered[500].Select(a => a.Name));
+        Assert.Empty(offered[501]);
     }
 }

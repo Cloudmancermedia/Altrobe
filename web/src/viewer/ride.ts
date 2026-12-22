@@ -3,13 +3,24 @@
 import * as THREE from 'three'
 import type { Character } from './character'
 
-const unit = new THREE.Vector3(1, 1, 1)
+const unit = new THREE.Vector3(1, 1, 1), up = new THREE.Vector3(0, 1, 0)
+
+// The game's gravity in yards per second squared (TrinityCore, Movement/Spline/MovementUtil.cpp).
+const GRAVITY = 19.29110527
+
+/** How high a jump goes that stays in the air `seconds` under the game's gravity. */
+export const jumpHeight = (seconds: number) => GRAVITY * seconds * seconds / 8
+
+// Seat samples over the mount's animation, for where the rider sits.
+const SAMPLES = 8
 
 /**
  * Seats `rider` on `mount`. The mount takes its display scale; the rider keeps its own size.
- * @param scale  the mount's display scale (MountChoice.scale)
+ * @param scale     the mount's display scale (MountChoice.scale)
+ * @param airborne  the place in the mount's animation list (rideAnimations) of the jump's in-air part:
+ *                  while it plays, mount and rider rise and fall as a body under the game's gravity would
  */
-export function ride(rider: Character, mount: Character, scale: number): Character {
+export function ride(rider: Character, mount: Character, scale: number, airborne?: number): Character {
   const root = new THREE.Group()
   // The rider comes first so lookups by name from the root (the helm point that aims the head view)
   // find the rider's nodes before the mount's.
@@ -19,22 +30,44 @@ export function ride(rider: Character, mount: Character, scale: number): Charact
   const seat = mount.root.getObjectByName('attachment_0')
   if (!seat) notices.push('the mount model has no seat (attachment 0); the rider stands beside it')
 
-  // The rider's transform is the seat's each frame, without its scale, so the mount's display scale and
-  // any bone scale don't resize the rider. It is set rather than parented so the rider stays first.
+  // As in the game, the rider holds still while the mount moves under them: they sit where the seat is
+  // on average over the mount's first clip, facing its average heading. No scale, so the mount's display
+  // scale and any bone scale don't resize the rider. Set rather than parented so the rider stays first.
   rider.root.matrixAutoUpdate = false
-  const inverse = new THREE.Matrix4(), at = new THREE.Vector3(), turn = new THREE.Quaternion(), size = new THREE.Vector3()
+  const rest = new THREE.Vector3(), turn = new THREE.Quaternion()
+  if (seat) {
+    const m = new THREE.Matrix4(), at = new THREE.Vector3(), q = new THREE.Quaternion(), size = new THREE.Vector3(), angles = new THREE.Euler()
+    const first = mount.turn?.()
+    const times = first && first.duration > 0 ? Array.from({ length: SAMPLES }, (_, i) => i / SAMPLES * first.duration) : [null]
+    let sin = 0, cos = 0
+    for (const t of times) {
+      if (t !== null) mount.setTime(t)
+      root.updateMatrixWorld(true)
+      m.copy(root.matrixWorld).invert().multiply(seat.matrixWorld).decompose(at, q, size)
+      rest.addScaledVector(at, 1 / times.length)
+      const yaw = angles.setFromQuaternion(q, 'YXZ').y
+      sin += Math.sin(yaw); cos += Math.cos(yaw)
+    }
+    if (times[0] !== null) mount.setTime(0)
+    turn.setFromAxisAngle(up, Math.atan2(sin, cos))
+  }
+  const lift = () => {
+    const now = airborne === undefined ? null : mount.turn?.()
+    if (!now || now.index !== airborne || now.duration <= 0) return 0
+    const u = Math.min(Math.max(now.time / now.duration, 0), 1)
+    return 4 * jumpHeight(now.duration) * u * (1 - u)
+  }
+  const at = new THREE.Vector3()
   const place = () => {
-    root.updateMatrixWorld(true)
-    if (seat) {
-      inverse.copy(root.matrixWorld).invert().multiply(seat.matrixWorld).decompose(at, turn, size)
-      rider.root.matrix.compose(at, turn, unit)
-    } else rider.root.matrix.identity()
+    const h = lift()
+    mount.root.position.y = h
+    rider.root.matrix.compose(at.copy(rest).setY(rest.y + h), turn, unit)
     root.updateMatrixWorld(true)
   }
   place()
 
   // Framing box: the mount's (its first pose, as a form's) and the rider's, where each now stands.
-  const box = new THREE.Box3()
+  const box = new THREE.Box3(), inverse = new THREE.Matrix4()
   for (const c of [mount, rider]) {
     if (!c.box.isEmpty()) box.union(c.box.clone().applyMatrix4(inverse.copy(root.matrixWorld).invert().multiply(c.root.matrixWorld)))
   }

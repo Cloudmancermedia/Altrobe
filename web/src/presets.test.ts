@@ -59,3 +59,11 @@ describe('druid form presets', () => {
       .toEqual(['Stand', 'Walk', 'Run', 'Sprint', 'Jump (in the air)'])
   })
 })
+
+describe('riding presets', () => {
+  test('on a mount: stand, move, the whole jump and the mount\'s special, with the jump named plainly', () => {
+    const horse = ['Stand', 'Walk', 'Run', 'Walkbackwards', 'Jump', 'MountSpecial'].map((name, id) => ({ id, name }))
+    expect(animationPresets(horse, undefined, undefined, undefined, true).map((p) => [p.animation, p.label]))
+      .toEqual([['Stand', 'Stand'], ['Walk', 'Walk'], ['Run', 'Run'], ['Jump', 'Jump'], ['MountSpecial', 'Special']])
+  })
+})

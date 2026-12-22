@@ -120,7 +120,7 @@ function StageCell({ stage, cell, count, look, itemSpeed, onNotices, onResolved,
       if (cancelled) return
       onResolved?.(prepared.resolved)
       // The look names an animation; each character plays it if its body model has it, else stands. On a
-      // mount, the mount plays it and the rider holds the Mount pose.
+      // mount, the mount plays it (Jump as its parts in turn) and the rider holds the Mount pose.
       const animNotices: string[] = []
       let character
       if (prepared.mount) {
@@ -131,7 +131,7 @@ function StageCell({ stage, cell, count, look, itemSpeed, onNotices, onResolved,
           buildCharacter({ baseLook: prepared.baseLook, dressed: prepared.dressed, assets: assets(prepared.baseLook.build), itemSpeed, animId: ids.rider }),
           buildCharacter({ baseLook: mount.baseLook, dressed: mount.dressed, assets: assets(mount.baseLook.build), itemSpeed, animId: ids.mount }),
         ])
-        character = ride(rider, steed, mount.scale)
+        character = ride(rider, steed, mount.scale, ids.airborne)
       } else {
         const anim = cell.anim ? prepared.baseLook.animations?.find((a) => a.name.toLowerCase() === cell.anim!.toLowerCase()) : undefined
         if (cell.anim && !anim) animNotices.push(`${cell.label} has no ${cell.anim} animation; it stands`)

@@ -104,8 +104,15 @@ const ANIMATIONS: [group: string, labels: Record<string, string>][] = [
 /** The Animation list's groups, in order. Animations with no group of their own go under "Other". */
 export const ANIMATION_GROUPS = [...ANIMATIONS.map(([g]) => g), 'Other']
 
-/** Plain words for an animation: "SpellCastDirected" reads "Cast (aimed)"; a name with no label is split into words. */
-export function animationLabel(name: string): string {
+// On a mount, Jump plays the whole running jump (rideAnimations) and MountSpecial is the mount's own move.
+const RIDING_LABELS: Record<string, string> = { Jump: 'Jump', MountSpecial: 'Special' }
+
+/**
+ * Plain words for an animation: "SpellCastDirected" reads "Cast (aimed)"; a name with no label is split
+ * into words. `riding`: as the mount plays it.
+ */
+export function animationLabel(name: string, riding = false): string {
+  if (riding && RIDING_LABELS[name]) return RIDING_LABELS[name]
   for (const [, labels] of ANIMATIONS) if (labels[name]) return labels[name]
   return name.replace(/([a-z])([A-Z0-9])/g, '$1 $2')
 }

@@ -19,6 +19,15 @@ describe('playInTurn', () => {
     expect(running()).toEqual(['anim_17_0'])
   })
 
+  test('says which clip plays and how far into it', () => {
+    const mixer = new THREE.AnimationMixer(new THREE.Object3D())
+    const turn = playInTurn(mixer, [clip('run', 1), clip('jump', 2)])
+    mixer.update(0.25)
+    expect(turn()).toEqual({ index: 0, time: 0.25, duration: 1 })
+    mixer.update(1)
+    expect(turn()).toMatchObject({ index: 1, duration: 2 })
+  })
+
   test('a single clip simply loops', () => {
     const mixer = new THREE.AnimationMixer(new THREE.Object3D())
     const run = clip('anim_5_0', 1)

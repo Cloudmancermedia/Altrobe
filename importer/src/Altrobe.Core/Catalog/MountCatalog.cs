@@ -1,4 +1,5 @@
 using System.Text.Json.Serialization;
+using Altrobe.Core.Convert;
 using Altrobe.Core.Resolve;
 using Altrobe.Core.Tables;
 using T = Altrobe.Core.Tables.GameTableNames;
@@ -28,6 +29,17 @@ public sealed class MountCatalog(ITables t, IReadOnlySet<int>? classicSpells = n
 {
     readonly IReadOnlySet<int> _classicSpells = classicSpells ?? SetCatalog.Resource<HashSet<int>>("Catalog/classic-era-mount-spells.json");
     const string SummonPrefix = "Summon ", Placeholder = "[PH]";
+
+    // What a mount does under its rider: moving, the jump in its parts (the viewer plays them as one) and
+    // the rear-up. Mounts never fight, take hits or die with a rider on, so the rest are left out.
+    public static readonly IReadOnlyList<int> Animations = [.. new[] {
+        "Stand", "Walk", "Run", "Walkbackwards", "ShuffleLeft", "ShuffleRight", "Sprint", "JumpStart", "Jump", "JumpEnd", "JumpLandRun",
+        "MountSpecial",
+    }.Select(n => Enumerable.Range(0, AnimationNames.Count).First(i => AnimationNames.Name(i) == n))];
+
+    // Each model's animations cut to Animations. A model keeps its entry even with none left, so it isn't marked locked.
+    public static IReadOnlyDictionary<int, IReadOnlyList<AnimationInfo>> Offered(IReadOnlyDictionary<int, IReadOnlyList<AnimationInfo>> animations) =>
+        animations.ToDictionary(m => m.Key, m => (IReadOnlyList<AnimationInfo>)[.. m.Value.Where(a => Animations.Contains(a.Id))]);
 
     // Marks the mounts whose model has no entry in `animations`, the models that couldn't be read
     // (BuildSession.ClassicAnimationsAsync lists every model it reads, with no animations or many).

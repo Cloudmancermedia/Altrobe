@@ -7,7 +7,7 @@ import { launchBanner } from './identity/name-rules'
 import type { CharactersResponse, ResolvedItem, Status, TitleInfo } from './api/types'
 import { commands, store, useEditing } from './app-state'
 import { ownSheathing } from './commands'
-import { CharacterPanel, CustomizationPanel } from './components/CharacterPanel'
+import { CharacterPanel, CustomizationPanel, MountPanel } from './components/CharacterPanel'
 import { IdentityPanel } from './components/IdentityPanel'
 import { HostedPromptPanel, PromptPanel } from './components/PromptPanel'
 import { ItemSearch } from './components/Items'
@@ -119,7 +119,7 @@ export default function App() {
       clearCache()
       const ch = await getCharacters()
       store.set({ characters: ch })
-      // For the AI's set_mount; the Mount picker loads its own copy (cached). A build without mounts has none.
+      // For the AI's set_mount; the Mount panel loads its own copy (cached). A build without mounts has none.
       getMounts().then((m) => store.set({ mounts: m.mounts }), () => store.set({ mounts: [] }))
       // The fragment first: after the first load it holds the current look. Then a preview link's path.
       const fromLink = lookFromLocation({ hash: location.hash, pathname: startPath }, { characters: known(ch) })
@@ -249,6 +249,7 @@ export default function App() {
           <aside className={`side left${panelTab === 'character' ? '' : ' narrow-hidden'}`} aria-label="Character">
             <ComparePanel characters={characters} look={look} />
             <CharacterPanel characters={characters} look={look} />
+            <MountPanel />
             {/* The AI comes first after the character: Ask, then Identity, whose AI buttons share Ask's daily AI allowance. */}
             {features.assistant && <PromptPanel />}
             {hostedPrompt && <HostedPromptPanel />}

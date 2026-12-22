@@ -187,7 +187,7 @@ test('sheathed weapons can go on the hip or the back, and a reload keeps the cho
 
 test('Dismount shows only on a mount and takes the character off it, and so does Clear all', async ({ page }) => {
   await openApp(page)
-  const picker = page.getByLabel('Mount', { exact: true })
+  const picker = page.getByLabel('Ride', { exact: true })
   const mount = () => call(page, (h) => (h.commands.get_look() as { mount?: number }).mount)
   const dismount = page.getByRole('button', { name: 'Dismount' })
   await expect(dismount).toHaveCount(0)

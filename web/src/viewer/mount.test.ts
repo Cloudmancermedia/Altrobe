@@ -1,7 +1,7 @@
 // mountCharacter() over hand-written mounts (made-up IDs, not game data).
 import { describe, expect, test } from 'vitest'
 import type { MountChoice, MountsResponse } from '../api/types'
-import { findMount, mountCharacter, mountNotice, rideAnimations } from './mount'
+import { findMount, mountCharacter, mountNotice, rideAnimations, ridingChoices } from './mount'
 
 const mounts: MountsResponse = {
   build: '1.60.1.71139',
@@ -42,23 +42,38 @@ describe('rideAnimations', () => {
   const horse = [{ id: 0, name: 'Stand' }, { id: 5, name: 'Run' }, { id: 94, name: 'MountSpecial' }]
 
   test('the mount plays the chosen animation while the rider holds the Mount pose', () => {
-    expect(rideAnimations('Run', rider, horse)).toEqual({ rider: 91, mount: 5, notices: [] })
+    expect(rideAnimations('Run', rider, horse)).toEqual({ rider: 91, mount: [5], notices: [] })
   })
 
   test('nothing chosen: the mount stands and the rider sits', () => {
-    expect(rideAnimations(undefined, rider, horse)).toEqual({ rider: 91, mount: undefined, notices: [] })
+    expect(rideAnimations(undefined, rider, horse)).toEqual({ rider: 91, mount: [], notices: [] })
   })
 
   test('MountSpecial plays on both', () => {
-    expect(rideAnimations('mountspecial', rider, horse)).toEqual({ rider: 94, mount: 94, notices: [] })
+    expect(rideAnimations('mountspecial', rider, horse)).toEqual({ rider: 94, mount: [94], notices: [] })
   })
 
   test('an animation the mount lacks leaves it standing, with a notice', () => {
-    expect(rideAnimations('EmoteWave', rider, horse)).toEqual({ rider: 91, mount: undefined, notices: ['the mount has no EmoteWave animation; it stands'] })
+    expect(rideAnimations('EmoteWave', rider, horse)).toEqual({ rider: 91, mount: [], notices: ['the mount has no EmoteWave animation; it stands'] })
+  })
+
+  test('Jump is one run, take-off, flight and landing into the run, in turn', () => {
+    const jumper = [...horse, { id: 37, name: 'JumpStart' }, { id: 38, name: 'Jump' }, { id: 39, name: 'JumpEnd' }, { id: 187, name: 'JumpLandRun' }]
+    expect(rideAnimations('Jump', rider, jumper)).toEqual({ rider: 91, mount: [5, 37, 38, 187], airborne: 2, notices: [] })
+    const noLandRun = jumper.filter((a) => a.name !== 'JumpLandRun')
+    expect(rideAnimations('Jump', rider, noLandRun).mount).toEqual([5, 37, 38, 39])
+    expect(rideAnimations('Jump', rider, [...horse, { id: 38, name: 'Jump' }]).mount).toEqual([5, 38])
   })
 
   test('a rider without the Mount pose stands on the mount, with a notice', () => {
-    expect(rideAnimations('Run', [{ id: 0, name: 'Stand' }], horse)).toEqual({ rider: undefined, mount: 5, notices: ['the rider has no Mount animation; it stands'] })
+    expect(rideAnimations('Run', [{ id: 0, name: 'Stand' }], horse)).toEqual({ rider: undefined, mount: [5], notices: ['the rider has no Mount animation; it stands'] })
+  })
+})
+
+describe('ridingChoices', () => {
+  test('the jump\'s parts are left out of the list: Jump plays them all', () => {
+    const list = ['Stand', 'Run', 'JumpStart', 'Jump', 'JumpEnd', 'JumpLandRun', 'MountSpecial'].map((name, id) => ({ id, name }))
+    expect(ridingChoices(list).map((a) => a.name)).toEqual(['Stand', 'Run', 'Jump', 'MountSpecial'])
   })
 })
 

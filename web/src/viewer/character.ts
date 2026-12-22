@@ -15,7 +15,7 @@ import { m2Material } from './m2-material'
 import { measureSkull, skullGeoset, type Skull } from './nameplate'
 import { createParticleMesh, type ParticleMesh } from './particle-mesh'
 import { ITEM_NAME_SEPARATOR, itemRootName, prefixItemNames } from './prefix'
-import { playInTurn } from './swings'
+import { playInTurn, type Turn } from './swings'
 import { clipSeconds } from './timing'
 
 export interface AssetUrls {
@@ -35,8 +35,8 @@ export interface CharacterInput {
    * a stand-in, not a verified cause.
    */
   itemSpeed?: number
-  /** Animation ID to play instead of Stand (0). */
-  animId?: number
+  /** Animation ID to play instead of Stand (0); a list plays each in turn, round and round. */
+  animId?: number | number[]
 }
 
 export interface AttachedItem extends Attachment {
@@ -55,6 +55,8 @@ export interface Character {
   mixer: THREE.AnimationMixer | null
   itemMixers: THREE.AnimationMixer[]
   update(dt: number): void
+  /** Which clip of the chosen animation plays (a list plays in turn) and how far into it; null when none does. */
+  turn?(): ReturnType<Turn> | null
   /** Poses the body and every item at time t (seconds), for reproducible checks. */
   setTime(t: number): void
   /** Turns the items' billboard bones to `camera`. Call once per frame, after update and camera moves. */
@@ -263,30 +265,35 @@ export async function buildCharacter({ baseLook, dressed, assets, itemSpeed = 0.
   // holds every swing, played in turn (playInTurn). The converter records each sequence's real duration;
   // glTF clips otherwise end at their last keyframe.
   let mixer: THREE.AnimationMixer | null = null
-  let main: THREE.AnimationClip[] = []
-  if (animId !== 0) {
+  const standClip = () => {
+    const standMeta = body.meta.animations?.find((a) => a.id === 0 && a.variation === 0 && a.name)
+    const stand = standMeta ? body.gltf.animations.find((c) => c.name === standMeta.name) : undefined
+    if (standMeta && stand) stand.duration = clipSeconds(standMeta.durationMs)
+    return stand ? [stand] : []
+  }
+  const loadAnim = async (id: number): Promise<THREE.AnimationClip[]> => {
+    if (id === 0) return standClip()
     try {
-      const gltf = await loader.parseAsync(await fetchOnce(bufferCache, assets.anim(baseLook.modelFileDataId, animId), (r) => r.arrayBuffer()), '')
-      main = gltf.animations
-      main.forEach((clip, i) => {
+      const gltf = await loader.parseAsync(await fetchOnce(bufferCache, assets.anim(baseLook.modelFileDataId, id), (r) => r.arrayBuffer()), '')
+      gltf.animations.forEach((clip, i) => {
         const ms = (gltf.parser.json.animations?.[i]?.extras as { durationMs?: number } | undefined)?.durationMs
         if (ms !== undefined) clip.duration = clipSeconds(ms)
       })
+      return gltf.animations
     } catch (e) {
-      notices.push(`animation ${animId} could not load (${(e as Error).message}); standing`)
+      notices.push(`animation ${id} could not load (${(e as Error).message}); ${Array.isArray(animId) ? 'skipping it' : 'standing'}`)
+      return []
     }
   }
-  if (main.length === 0) {
-    const standMeta = body.meta.animations?.find((a) => a.id === 0 && a.variation === 0 && a.name)
-    const stand = standMeta ? body.gltf.animations.find((c) => c.name === standMeta.name) : undefined
-    if (standMeta && stand) {
-      stand.duration = clipSeconds(standMeta.durationMs)
-      main = [stand]
-    }
-  }
+  // A list plays the first clip of each in turn; one animation plays every clip its file holds.
+  let main = Array.isArray(animId)
+    ? (await Promise.all(animId.map(loadAnim))).flatMap((clips) => clips.slice(0, 1))
+    : await loadAnim(animId)
+  if (main.length === 0) main = standClip()
+  let turn: Turn | null = null
   if (main.length > 0) {
     mixer = new THREE.AnimationMixer(root)
-    playInTurn(mixer, main)
+    turn = playInTurn(mixer, main)
   }
   // Global sequences run on their own loop whatever else plays. Character models use them for fixed
   // per-race tweaks, e.g. the scale of the shoulder attachment bones (1.7 on the Orc male, 0.65 on the
@@ -309,6 +316,7 @@ export async function buildCharacter({ baseLook, dressed, assets, itemSpeed = 0.
   return {
     root, box, attached, notices, mixer, itemMixers, race: baseLook.race, sex: baseLook.sex, form: !!baseLook.form,
     drawn: { geosets: look.geosets, layerFiles: look.layers.map((l) => l.fileDataId) },
+    turn: () => turn?.() ?? null,
     update(dt) {
       for (const b of billboards) b.bone.quaternion.copy(b.rest)
       mixer?.update(dt)

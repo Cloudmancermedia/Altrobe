@@ -302,6 +302,16 @@ describe('transitions', () => {
     expect(transitions.setMount(horse, null).look!.sheathed).toBe(true)
   })
 
+  test('getting on or off keeps a movement both can play and stands otherwise; switching mounts keeps it', () => {
+    const run = transitions.setMount({ ...bare, anim: 'Run' }, 6).look!
+    expect(run.anim).toBe('Run')
+    expect('anim' in transitions.setMount({ ...bare, anim: 'SpellCastDirected' }, 6).look!).toBe(false)
+    const special = { ...run, anim: 'MountSpecial' }
+    expect(transitions.setMount(special, 71).look!.anim).toBe('MountSpecial')
+    expect('anim' in transitions.setMount(special, null).look!).toBe(false)
+    expect(transitions.setMount(run, null).look!.anim).toBe('Run')
+  })
+
   test('a side-by-side character rides its own mount, not the main one\'s', () => {
     const two = transitions.setMount(transitions.compare(bare, [{ race: 2, sex: 0 }], characters).look!, 6).look!
     expect(characterLook(two, 1).mount).toBeUndefined()

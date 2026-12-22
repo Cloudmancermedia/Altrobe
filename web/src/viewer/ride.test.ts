@@ -2,7 +2,7 @@
 import * as THREE from 'three'
 import { describe, expect, test, vi } from 'vitest'
 import type { Character } from './character'
-import { ride } from './ride'
+import { jumpHeight, ride } from './ride'
 
 // A character whose root holds the named attachment nodes at the given local positions. `update`
 // moves attachment 0 up by dt, standing in for an animation moving the seat.
@@ -49,14 +49,55 @@ describe('ride', () => {
     expect(c.root.getObjectByName('attachment_11')!.parent!.parent).toBe(rider.root)
   })
 
-  test('the rider follows the seat as the mount moves', () => {
+  test('the rider stays still while the mount moves under it', () => {
     const rider = fake({})
     const mount = fake({ attachment_0: [0, 3, 0] })
     const c = ride(rider, mount, 1)
     c.update(0.5)
     c.root.updateMatrixWorld(true)
-    expect(world(rider.root).y).toBeCloseTo(3.5)
+    expect(world(rider.root).y).toBeCloseTo(3)
     expect(rider.update).toHaveBeenCalledWith(0.5)
+  })
+
+  test('the rider sits where the seat is on average over the mount\'s animation', () => {
+    const mount = fake({ attachment_0: [0, 3, 0] })
+    const seat = mount.root.getObjectByName('attachment_0')!
+    mount.setTime = vi.fn((t: number) => { seat.position.y = 3 + t })
+    mount.turn = () => ({ index: 0, time: 0, duration: 1 })
+    const rider = fake({})
+    const c = ride(rider, mount, 1)
+    c.root.updateMatrixWorld(true)
+    expect(world(rider.root).y).toBeCloseTo(3 + 7 / 16)
+  })
+
+  test('the airborne clip lifts mount and rider together along the jump\'s arc, then sets them down', () => {
+    const mount = fake({ attachment_0: [0, 3, 0] })
+    let now = { index: 0, time: 0, duration: 1 }
+    mount.turn = () => now
+    const rider = fake({})
+    const c = ride(rider, mount, 1, 2)
+    const heights = () => { c.update(0); c.root.updateMatrixWorld(true); return [world(mount.root).y, world(rider.root).y - 3] }
+    expect(heights()).toEqual([0, 0].map(() => expect.closeTo(0)))
+    now = { index: 2, time: 0.5, duration: 1 }
+    expect(heights().map((v) => +v.toFixed(3))).toEqual([2.411, 2.411])
+    now = { index: 2, time: 0.25, duration: 1 }
+    expect(heights()[0]).toBeCloseTo(jumpHeight(1) * 0.75)
+    now = { index: 3, time: 0.1, duration: 1 }
+    expect(heights()[0]).toBeCloseTo(0)
+  })
+
+  test('the rider stays upright as the seat tilts, and turns only with its facing', () => {
+    const rider = fake({ attachment_11: [0, 2, 0] })
+    const mount = fake({ attachment_0: [0, 3, 0] })
+    const seat = mount.root.getObjectByName('attachment_0')!
+    seat.rotation.set(0.3, Math.PI / 2, 0.2, 'YXZ')
+    const c = ride(rider, mount, 1)
+    c.root.updateMatrixWorld(true)
+    const up = new THREE.Vector3(0, 1, 0).transformDirection(rider.root.matrixWorld)
+    expect(up.y).toBeCloseTo(1)
+    const forward = new THREE.Vector3(1, 0, 0).transformDirection(rider.root.matrixWorld)
+    expect([forward.x, forward.z].map((v) => +v.toFixed(5) + 0)).toEqual([0, -1])
+    expect(world(rider.root).y).toBeCloseTo(3)
   })
 
   test('the box covers both, notices come from both, and disposing frees both', () => {

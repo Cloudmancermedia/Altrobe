@@ -10,7 +10,7 @@ import {
 } from './look/look'
 import { randomCustomization } from './viewer/customize'
 import { isSlotName, type SlotName } from './viewer/dress'
-import { findMount } from './viewer/mount'
+import { findMount, SHARED_MOVES } from './viewer/mount'
 import type { AppState, Store } from './store'
 
 export type Result = { look: Look; error?: undefined } | { look?: undefined; error: string }
@@ -222,11 +222,13 @@ export const transitions = {
 
   /** Puts the character on a mount (a Mount ID, MountChoice.mountId), or off it with null. */
   setMount(look: Look, mountId: number | null): Result {
+    if (mountId !== null && !isId(mountId)) return { error: `not a Mount ID: ${mountId}` }
+    if (mountId !== null && look.form) return { error: 'a druid form cannot ride' }
     const next = { ...look }
     delete next.mount
+    // Getting on or off keeps only a movement both can play; switching mounts keeps the animation.
+    if ((look.mount === undefined) !== (mountId === null) && next.anim && !SHARED_MOVES.has(next.anim)) delete next.anim
     if (mountId === null) return { look: next }
-    if (!isId(mountId)) return { error: `not a Mount ID: ${mountId}` }
-    if (look.form) return { error: 'a druid form cannot ride' }
     // Getting on sheathes the weapons, as in the game; switching mounts keeps weapons drawn again by hand.
     return { look: { ...next, mount: mountId, ...(look.mount ? {} : { sheathed: true }) } }
   },

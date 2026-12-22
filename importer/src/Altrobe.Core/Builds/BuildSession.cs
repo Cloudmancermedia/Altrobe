@@ -106,7 +106,7 @@ public sealed class BuildSession
     public async Task<MountSet> MountsAsync()
     {
         var mounts = Mounts.All();
-        var animations = await ClassicAnimationsAsync(mounts.Select(m => m.ModelFileDataId));
+        var animations = MountCatalog.Offered(await ClassicAnimationsAsync(mounts.Select(m => m.ModelFileDataId)));
         return new MountSet(MountCatalog.MarkLocked(mounts, animations), animations);
     }
 

@@ -81,6 +81,7 @@ export function CharacterPanel({ characters, look }: { characters: CharactersRes
   const editing = useEditing().look
   const race = characters.races.find((r) => r.race === editing.race)
   const animations = useAnimations(editing) ?? []
+  const riding = !editing.form && editing.mount !== undefined
   return (
     <section className="panel" aria-labelledby="character-heading">
       <h2 id="character-heading">Character</h2>
@@ -90,7 +91,6 @@ export function CharacterPanel({ characters, look }: { characters: CharactersRes
       {race && race.classes.length > 0 && !editing.form && (
         <p className="muted small">Classes: {race.classes.map((c) => c.name).join(', ')}</p>
       )}
-      {!editing.form && <MountPicker mount={editing.mount} />}
       <div className="picker">
         <label htmlFor="cam-view">View</label>
         <select id="cam-view" value={look.cam.view} onChange={(e) => commands.set_view(e.target.value)}>
@@ -110,7 +110,7 @@ export function CharacterPanel({ characters, look }: { characters: CharactersRes
                 .sort((x, y) => animationOrder(x.name) - animationOrder(y.name) || animationLabel(x.name).localeCompare(animationLabel(y.name)))
               return inGroup.length > 0 && (
                 <optgroup key={group} label={group}>
-                  {inGroup.map((a) => <option key={a.id} value={a.name}>{animationLabel(a.name)}</option>)}
+                  {inGroup.map((a) => <option key={a.id} value={a.name}>{animationLabel(a.name, riding)}</option>)}
                 </optgroup>
               )
             })}
@@ -122,24 +122,34 @@ export function CharacterPanel({ characters, look }: { characters: CharactersRes
   )
 }
 
-/** The mount the edited character rides, by name; any race rides any mount. Hidden when the build has none.
- *  Dismount shows while mounted: On foot is easy to miss at the top of a long list. */
-function MountPicker({ mount }: { mount?: number }) {
+/**
+ * The edited character's mount: any race rides any mount. Hidden when the build has none; in a druid
+ * form it says why there is no picker. Dismount shows while mounted: On foot is easy to miss at the top
+ * of a long list.
+ */
+export function MountPanel() {
+  const editing = useEditing().look
   const mounts = useMounts()
   if (!mounts?.mounts.length) return null
   return (
-    <div className="picker">
-      <label htmlFor="mount">Mount</label>
-      <select id="mount" value={mount ?? ''} onChange={(e) => commands.edit.set_mount(e.target.value ? Number(e.target.value) : null)}>
-        <option value="">On foot</option>
-        {mountGroups(mounts.mounts).map((g) => (
-          <optgroup key={g.label} label={g.label}>
-            {g.mounts.map((m) => <option key={m.mountId} value={m.mountId} disabled={m.locked}>{mountLabel(m, mounts.mounts)}</option>)}
-          </optgroup>
-        ))}
-      </select>
-      {mount != null && <button type="button" className="dismount" onClick={() => commands.edit.set_mount(null)}>Dismount</button>}
-    </div>
+    <section className="panel" aria-labelledby="mount-heading">
+      <h2 id="mount-heading">Mount</h2>
+      <EditingNote verb="Mounting" />
+      {editing.form ? <p className="muted small">Druid forms can't ride. Pick a race instead of a form under Character to choose a mount.</p> : (
+        <div className="picker">
+          <label htmlFor="mount">Ride</label>
+          <select id="mount" value={editing.mount ?? ''} onChange={(e) => commands.edit.set_mount(e.target.value ? Number(e.target.value) : null)}>
+            <option value="">On foot</option>
+            {mountGroups(mounts.mounts).map((g) => (
+              <optgroup key={g.label} label={g.label}>
+                {g.mounts.map((m) => <option key={m.mountId} value={m.mountId} disabled={m.locked}>{mountLabel(m, mounts.mounts)}</option>)}
+              </optgroup>
+            ))}
+          </select>
+          {editing.mount != null && <button type="button" className="dismount" onClick={() => commands.edit.set_mount(null)}>Dismount</button>}
+        </div>
+      )}
+    </section>
   )
 }
 
@@ -147,7 +157,7 @@ function MountPicker({ mount }: { mount?: number }) {
 function AnimationPresets({ look, animations }: { look: Look; animations: AnimationInfo[] }) {
   const subclass = useItemSubclass(look.items.mainhand, look.race, look.sex, look.models)
   const rangedSubclass = useItemSubclass(look.items.ranged, look.race, look.sex, look.models)
-  const presets = animationPresets(animations, subclass, rangedSubclass, look.form)
+  const presets = animationPresets(animations, subclass, rangedSubclass, look.form, !look.form && look.mount !== undefined)
   if (!presets.length) return null
   return (
     <div className="actions presets" role="group" aria-label="Quick animations">

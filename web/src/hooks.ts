@@ -1,8 +1,9 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { getBaseLook, getForms, getMounts, getResolvedItem, getTitles } from './api/client'
 import type { AnimationInfo, BaseLook, FormsResponse, ModelSet, MountsResponse, TitleInfo } from './api/types'
 import type { Look } from './look/look'
 import { formChoiceFor } from './viewer/form'
+import { ridingChoices } from './viewer/mount'
 
 /** The base look for a character, or null while it loads or when it cannot be loaded. */
 export function useBaseLook(race: number, sex: number, models: ModelSet, enabled = true): BaseLook | null {
@@ -63,10 +64,10 @@ export function useAnimations(look: Pick<Look, 'race' | 'sex' | 'models' | 'form
   const base = useBaseLook(look.race, look.sex, look.models, enabled && !look.form && !riding)
   const forms = useForms()
   const mounts = useMounts()
-  if (riding) {
-    const mount = mounts?.mounts.find((m) => m.mountId === look.mount)
-    return mounts ? (mount && mounts.animations[mount.modelFileDataId]) || NO_ANIMATIONS : null
-  }
+  const mount = riding ? mounts?.mounts.find((m) => m.mountId === look.mount) : undefined
+  const mountList = mount && mounts?.animations[mount.modelFileDataId]
+  const ridden = useMemo(() => mountList ? ridingChoices(mountList) : NO_ANIMATIONS, [mountList])
+  if (riding) return mounts ? ridden : null
   if (!look.form) return base?.animations ?? null
   const found = forms && formChoiceFor(forms, look)
   return found ? forms.animations[found.choice.modelFileDataId] ?? NO_ANIMATIONS : null
