@@ -72,6 +72,11 @@ public sealed class SpellCatalog
         var lines = tables.Get(T.SkillLine).Where(r => r.Int("CategoryID") == ClassCategory && !LeftOutLines.Contains(r.Int("ID")))
             .ToDictionary(r => r.Int("ID"), r => r.Str("DisplayName_lang"));
         var abilities = tables.Get(T.SkillLineAbility).Where(r => r.Int("AcquireMethod") != 3 && lines.ContainsKey(r.Int("SkillLine")) && names.ContainsKey(r.Int("Spell"))).ToList();
+        // Many talents (Stormstrike, Presence of Mind) learn with ClassMask 0, meaning the skill line's class:
+        // SkillRaceClassInfo's mask for it. Mounts and companions (-1, every class) and pet lines (no row) stay out.
+        var lineClasses = tables.Get(T.SkillRaceClassInfo).Where(r => r.Int("ClassMask") > 0)
+            .GroupBy(r => r.Int("SkillID")).ToDictionary(g => g.Key, g => g.Aggregate(0, (m, r) => m | r.Int("ClassMask")));
+        int ClassMask(Row a) => a.Int("ClassMask") != 0 ? a.Int("ClassMask") : lineClasses.GetValueOrDefault(a.Int("SkillLine"));
         var visualOf = tables.Get(T.SpellXSpellVisual).Where(r => r.Int("DifficultyID") == 0)
             .GroupBy(r => r.Int("SpellID")).ToDictionary(g => g.Key, g => g.First().Int("SpellVisualID"));
         var misc = tables.Get(T.SpellMisc).Where(r => r.Int("DifficultyID") == 0).GroupBy(r => r.Int("SpellID")).ToDictionary(g => g.Key, g => g.First());
@@ -141,12 +146,12 @@ public sealed class SpellCatalog
             return trigger.Missile != null || trigger.Kits.Any(LandsOnEnemy) ? trigger : null;
         }
 
-        foreach (var classId in abilities.Select(a => a.Int("ClassMask")).Distinct().SelectMany(ClassIds).Distinct().Order())
+        foreach (var classId in abilities.Select(ClassMask).Distinct().SelectMany(ClassIds).Distinct().Order())
         {
             var bit = 1 << (classId - 1);
             var resolved = new List<SpellInfo>();
             // One ability per name: a rank can sit on more than one row, and on more than one tree.
-            foreach (var rows in abilities.Where(a => (a.Int("ClassMask") & bit) != 0).GroupBy(a => names[a.Int("Spell")]))
+            foreach (var rows in abilities.Where(a => (ClassMask(a) & bit) != 0).GroupBy(a => names[a.Int("Spell")]))
             {
                 var ids = rows.Select(a => a.Int("Spell")).Distinct().Order().ToList();
                 var id = ids[0];

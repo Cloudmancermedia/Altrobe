@@ -14,7 +14,7 @@ public class SpellCatalogTests
     // rune engraving and 261 the hunter's pet training; 136 is a weapon skill (category 6).
     static readonly (int Id, string Name, int Category)[] Lines =
         [(237, "Arcane", 7), (8, "Fire", 7), (6, "Frost", 7), (38, "Combat", 7), (163, "Marksmanship", 7), (134, "Feral Combat", 7),
-         (574, "Balance", 7), (2851, "Engraving", 7), (261, "Beast Training", 7), (136, "Staves", 6)];
+         (574, "Balance", 7), (2851, "Engraving", 7), (261, "Beast Training", 7), (136, "Staves", 6), (777, "Mounts", 7), (210, "Pet - Bear", 7)];
     const int Passive = 0x40, Ranged = 0x2, CastableUnshifted = 0x80000;
 
     sealed class Fixture
@@ -31,16 +31,23 @@ public class SpellCatalogTests
         // A player spell: its name, the class and skill line that learn it, its visual, cast time, duration
         // and flags (SpellMisc.Attributes[0] and [2]).
         public Fixture Spell(int id, string name, int classId, int visual, int castMs = 0, int durationMs = 0, int acquireMethod = 2, float speed = 0,
-            int line = 237, int attr0 = 0, int attr2 = 0)
+            int line = 237, int attr0 = 0, int attr2 = 0, int? classMask = null)
         {
             _t.Add(T.SpellName, R(("ID", id), ("Name_lang", name)))
-                .Add(T.SkillLineAbility, R(("ID", Next()), ("SkillLine", line), ("Spell", id), ("ClassMask", 1 << (classId - 1)), ("AcquireMethod", acquireMethod)))
+                .Add(T.SkillLineAbility, R(("ID", Next()), ("SkillLine", line), ("Spell", id), ("ClassMask", classMask ?? 1 << (classId - 1)), ("AcquireMethod", acquireMethod)))
                 .Add(T.SpellXSpellVisual, R(("ID", Next()), ("SpellID", id), ("SpellVisualID", visual), ("DifficultyID", 0)));
             var cast = Next(); var duration = Next();
             _t.Add(T.SpellCastTimes, R(("ID", cast), ("Base", castMs)))
                 .Add(T.SpellDuration, R(("ID", duration), ("Duration", durationMs)))
                 .Add(T.SpellMisc, R(("ID", Next()), ("SpellID", id), ("DifficultyID", 0), ("CastingTimeIndex", cast), ("DurationIndex", duration), ("Speed", speed),
                     ("LaunchDelay", 0f), ("MinDuration", 0f), ("Attributes", new[] { attr0, 0, attr2 })));
+            return this;
+        }
+
+        // The classes that have a skill line (SkillRaceClassInfo.ClassMask; -1 is every class).
+        public Fixture LineClasses(int line, int classMask)
+        {
+            _t.Add(T.SkillRaceClassInfo, R(("ID", Next()), ("SkillID", line), ("RaceMask", 0), ("ClassMask", classMask)));
             return this;
         }
 
@@ -120,6 +127,21 @@ public class SpellCatalogTests
         .Event(67, 3, 13, 1, 38, loopAnim: 53, models: [(166110, 21), (166110, 22)])
         .Event(67, 6, 13, 2, 286, loopAnim: 9, models: [(166583, 34)])
         .Missile(67, 9834, 166129, 38, 34);
+
+    // Presence of Mind and Stormstrike learn with SkillLineAbility.ClassMask 0: the tree's class comes
+    // from SkillRaceClassInfo. Mounts are every class's (-1) and pet lines have no row; neither counts.
+    [Fact]
+    public void AnAbilityWithNoClassMaskBelongsToItsTreesClass()
+    {
+        var catalog = new Fixture()
+            .Spell(12043, "Presence of Mind", Mage, 70, classMask: 0).Event(70, 3, 13, 1, 71, loopAnim: 53)
+            .Spell(458, "Brown Horse", Mage, 72, classMask: 0, line: 777).Event(72, 3, 13, 1, 73, loopAnim: 53)
+            .Spell(16827, "Claw", Mage, 74, classMask: 0, line: 210).Event(74, 3, 13, 1, 75, loopAnim: 53)
+            .LineClasses(237, 1 << (Mage - 1)).LineClasses(777, -1)
+            .Build();
+        Assert.Equal(["Presence of Mind"], catalog.ForClass(Mage).Select(s => s.Name));
+        Assert.Equal("Arcane", catalog.Get(12043)!.Tree);
+    }
 
     [Fact]
     public void ASpellsVisualFollowsTheChainToItsKitsAnimationsModelsAndMissile()

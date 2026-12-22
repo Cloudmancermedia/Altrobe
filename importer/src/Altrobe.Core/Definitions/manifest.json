@@ -291,5 +291,11 @@
   "tableName": "TextureFileData",
   "tableHash": "1A473014",
   "db2FileDataID": 982459
+ },
+ {
+  "tableName": "SkillRaceClassInfo",
+  "tableHash": "06ADE420",
+  "dbcFileDataID": 801761,
+  "db2FileDataID": 1240406
  }
 ]
