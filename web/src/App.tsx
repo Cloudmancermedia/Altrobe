@@ -185,7 +185,7 @@ export default function App() {
     {
       key: 'main', main: true, spec: { race: look.race, sex: look.sex, models: look.models, form: look.form, formChoice: look.formChoice },
       label: characterLabel(characters, look.race, look.sex, look.models, look.form),
-      identity: identityFor(look.identity, look.race, look.sex, titles), anim: look.anim, spell: look.spell, spellForm: look.spellForm, sheathed: look.sheathed, sheatheOnBack: look.sheatheOnBack, autoRotate: look.autoRotate,
+      identity: identityFor(look.identity, look.race, look.sex, titles), anim: look.anim, spell: look.spell, spellForm: look.spellForm, spellTwoHand: look.spellTwoHand, sheathed: look.sheathed, sheatheOnBack: look.sheatheOnBack, autoRotate: look.autoRotate,
     },
     ...look.compare.map((c, i): ViewerCell => ({
       key: `compare${i}`, main: false, spec: { race: c.race, sex: c.sex, models: c.models, form: c.form, formChoice: c.formChoice }, custom: c.custom,
@@ -199,8 +199,9 @@ export default function App() {
       // The look's spell, unless this character plays its own animation.
       spell: c.anim ? undefined : look.spell,
       spellForm: c.anim ? undefined : look.spellForm,
+      spellTwoHand: c.anim ? undefined : look.spellTwoHand,
     })),
-  ], [look.race, look.sex, look.models, look.form, look.formChoice, look.compare, look.identity, look.anim, look.spell, look.spellForm, look.sheathed, look.sheatheOnBack, look.autoRotate, titles, allTitles, characters, identityFor])
+  ], [look.race, look.sex, look.models, look.form, look.formChoice, look.compare, look.identity, look.anim, look.spell, look.spellForm, look.spellTwoHand, look.sheathed, look.sheatheOnBack, look.autoRotate, titles, allTitles, characters, identityFor])
 
   // Drop notices from characters no longer on screen.
   const cellKeys = cells.map((c) => c.key).join()

@@ -4,9 +4,9 @@ import type { AnimationInfo, CharactersResponse, ModelSet, SpellInfo } from '../
 import { commands, useEditing } from '../app-state'
 import { useAnimations, useBaseLook, useForms, useItemSubclass } from '../hooks'
 import { animationPresets } from '../presets'
-import { ANIMATION_GROUPS, animationGroup, animationLabel, animationOrder, FORM_LABELS, formChoiceLabel, formGroups, pickCharacter, racesByFaction, sexLabel, spellGroups, type Faction } from '../labels'
+import { ANIMATION_GROUPS, animationGroup, animationLabel, animationOrder, FORM_LABELS, formChoiceLabel, formGroups, pickCharacter, racesByFaction, sexLabel, spellGroups, spellLabel, type Faction } from '../labels'
 import { MAX_SPELLS, VIEWS, type Form, type Look, type SpellForm } from '../look/look'
-import { canCastIn, chainForm } from '../spells/spells'
+import { canCastIn, chainForm, hasTwoHand } from '../spells/spells'
 import { formChoiceFor } from '../viewer/form'
 import { companionChoices, panelOptions } from '../viewer/customize'
 import { EditingNote } from './Items'
@@ -148,8 +148,8 @@ function AnimationPresets({ look, animations }: { look: Look; animations: Animat
 
 /**
  * Cast a spell: the abilities of the character's class (Identity panel), or every class's, grouped by
- * class, when no class is picked. Other classes' are grouped by talent tree; a druid's by the form that
- * casts them, and picking one casts it in that form. A chain adds a picker per spell, the later ones
+ * class, when no class is picked, each sorted by name. A druid's are grouped by the form that casts them,
+ * and picking one casts it in that form. A chain adds a picker per spell, the later ones
  * listing only what the chain's form can cast. Casting replaces the animation (Phase 3 — Spell Casts Spec).
  */
 function SpellPicker({ characters, look }: { characters: CharactersResponse; look: Look }) {
@@ -158,7 +158,7 @@ function SpellPicker({ characters, look }: { characters: CharactersResponse; loo
   if (spells.length === 0) return null
   const classId = look.identity?.classId
   const classNames = new Map(characters.races.flatMap((r) => r.classes).map((c) => [c.classId, c.name]))
-  // The list comes ordered by class, then tree, then name.
+  // The list comes ordered by class; spellGroups sorts each group by name.
   const list = spells.filter((s) => !classId || s.classId === classId)
   const className = classId ? undefined : (id: number) => classNames.get(id) ?? `Class ${id}`
   const find = (id: number) => spells.find((s) => s.spellId === id || s.ranks.includes(id))
@@ -171,32 +171,38 @@ function SpellPicker({ characters, look }: { characters: CharactersResponse; loo
   const value = (id: number, first: boolean) => {
     const s = find(id)
     if (!s) return '0'
-    if (s.classId !== 11) return `${s.spellId}`
+    if (s.classId !== 11) return `${s.spellId}${look.spellTwoHand && hasTwoHand(s) ? ':2h' : ''}`
     const picked = look.spellForm && canCastIn(s, look.spellForm === 'caster' ? undefined : look.spellForm) ? look.spellForm : undefined
     return `${s.spellId}:${first ? picked ?? (s.shiftsTo ? 'caster' : castIn) : castIn}`
   }
   const parse = (v: string) => {
-    const [id, form] = v.split(':')
-    return { id: Number(id) || 0, form: form as SpellForm | undefined }
+    const [id, tail] = v.split(':')
+    const twoHand = tail === '2h'
+    return { id: Number(id) || 0, form: twoHand ? undefined : tail as SpellForm | undefined, twoHand }
+  }
+  // Picking either version of an ability with one sets the chain's hand; other picks keep it.
+  const handFor = (id: number, twoHand: boolean) => {
+    const s = find(id)
+    return s && hasTwoHand(s) ? twoHand : look.spellTwoHand
   }
   // The first spell sets the chain's form; later spells that form can't cast drop out.
   const pickFirst = (v: string) => {
-    const { id, form } = parse(v)
-    if (!id) return commands.set_spell(chain.slice(1), look.spellForm)
+    const { id, form, twoHand } = parse(v)
+    if (!id) return commands.set_spell(chain.slice(1), look.spellForm, look.spellTwoHand)
     const first = find(id)!
     const f = chainForm([first], look.form, form)
-    commands.set_spell([id, ...chain.slice(1).filter((x) => { const s = find(x); return !s || canCastIn(s, f) })], form)
+    commands.set_spell([id, ...chain.slice(1).filter((x) => { const s = find(x); return !s || canCastIn(s, f) })], form, handFor(id, twoHand))
   }
   const pickNext = (i: number, v: string) => {
-    const { id } = parse(v)
+    const { id, twoHand } = parse(v)
     const next = [...chain]
     if (id) next[i] = id
     else next.splice(i, 1)
-    commands.set_spell(next, look.spellForm)
+    commands.set_spell(next, look.spellForm, id ? handFor(id, twoHand) : look.spellTwoHand)
   }
   const options = (castIn?: Form | 'caster') => spellGroups(list, { className, castIn }).map((g) => (
     <optgroup key={g.label} label={g.label}>
-      {g.options.map((o) => <option key={o.value} value={o.value}>{o.spell.name}</option>)}
+      {g.options.map((o) => <option key={o.value} value={o.value}>{spellLabel(o)}</option>)}
     </optgroup>
   ))
   return (

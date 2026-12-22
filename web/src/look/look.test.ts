@@ -312,6 +312,17 @@ test('a spell is a positive spell ID, carried by the share link; anything else i
   expect(bad.notices.join()).toContain('dropped spell')
 })
 
+test('two-handed casting goes with a spell, and the link keeps it', () => {
+  const r = normalizeLook({ ...outfitA, spell: 5308, spellTwoHand: true })
+  expect(r.look!.spellTwoHand).toBe(true)
+  expect(JSON.parse(canonicalJSON(r.look!)).spellTwoHand).toBe(true)
+  expect(normalizeLook({ ...outfitA, spellTwoHand: true }).look!.spellTwoHand).toBeUndefined()
+  const bad = normalizeLook({ ...outfitA, spell: 5308, spellTwoHand: 'yes' })
+  expect(bad.look!.spellTwoHand).toBeUndefined()
+  expect(bad.notices.join()).toContain('dropped spellTwoHand')
+  expect(JSON.parse(canonicalJSON({ ...r.look!, spellTwoHand: undefined }))).not.toHaveProperty('spellTwoHand')
+})
+
 test('a spell\'s form goes with it: caster, cat, bear or moonkin, and only with a spell', () => {
   const r = normalizeLook({ ...outfitA, spell: 5176, spellForm: 'moonkin' })
   expect(r.look!.spellForm).toBe('moonkin')

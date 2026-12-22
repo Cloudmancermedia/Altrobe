@@ -1,6 +1,6 @@
 import type { CharacterRace, CharactersResponse, FormChoice, FormLook, ModelSet, SpellInfo } from './api/types'
 import { FORMS, SPELL_FORMS, type Form, type SpellForm } from './look/look'
-import { canCastIn } from './spells/spells'
+import { canCastIn, hasTwoHand } from './spells/spells'
 import type { SlotName } from './viewer/dress'
 
 export const SLOT_LABELS: Record<SlotName, string> = {
@@ -111,12 +111,19 @@ export interface SpellOption {
   value: string
   spell: SpellInfo
   form?: SpellForm
+  /** One of an ability's two versions (hasTwoHand): false the one-hand, true the two-hand. */
+  twoHand?: boolean
+}
+
+/** An option's text: the spell's name, and which hand for an ability with a two-hand version. */
+export function spellLabel(o: SpellOption): string {
+  return o.twoHand === undefined ? o.spell.name : `${o.spell.name} (${o.twoHand ? 'two-hand' : 'one-hand'})`
 }
 
 /**
- * The Spell list's groups, in the list's order (by class, then tree). A druid's spells are grouped by the
- * form that casts them, a spell under each form that can, since the form decides what it looks like;
- * other classes' by talent tree. `className` prefixes each group with its class, when no class is picked.
+ * The Spell list's groups, in the list's class order, each sorted by name. A druid's spells are grouped by
+ * the form that casts them, a spell under each form that can, since the form decides what it looks like;
+ * other classes' are one list per class. `className` names each group's class, when no class is picked.
  * `castIn` keeps only what that form can cast, for the next spell in a chain.
  */
 export function spellGroups(spells: SpellInfo[], { className, castIn }: { className?: (classId: number) => string; castIn?: SpellForm | Form } = {}): { label: string; options: SpellOption[] }[] {
@@ -132,15 +139,20 @@ export function spellGroups(spells: SpellInfo[], { className, castIn }: { classN
         if (cast(s, f) && (!castIn || castIn === f)) druid.set(f, [...(druid.get(f) ?? []), { value: `${s.spellId}:${f}`, spell: s, form: f }])
       }
     } else if (!castIn || cast(s, castIn)) {
-      const label = `${prefix(s.classId)}${s.tree}`
-      groups.set(label, [...(groups.get(label) ?? []), { value: `${s.spellId}`, spell: s }])
+      const label = className ? className(s.classId) : 'Abilities'
+      const options = hasTwoHand(s)
+        ? [{ value: `${s.spellId}`, spell: s, twoHand: false }, { value: `${s.spellId}:2h`, spell: s, twoHand: true }]
+        : [{ value: `${s.spellId}`, spell: s }]
+      groups.set(label, [...(groups.get(label) ?? []), ...options])
     }
   }
   const out: { label: string; options: SpellOption[] }[] = []
-  for (const [label, options] of groups) {
+  const byName = (a: SpellOption, b: SpellOption) => a.spell.name.localeCompare(b.spell.name)
+  for (const [label, unsorted] of groups) {
+    const options = unsorted.sort(byName)
     if (label !== 'druid') { out.push({ label, options }); continue }
     for (const f of SPELL_FORMS) {
-      const options = druid.get(f)
+      const options = druid.get(f)?.sort(byName)
       if (options) out.push({ label: `${prefix(DRUID)}${f === 'caster' ? 'Caster' : FORM_LABELS[f]} form`, options })
     }
   }

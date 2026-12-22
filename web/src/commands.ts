@@ -89,6 +89,12 @@ function bindSheathing(c: CompareCharacter): CompareCharacter {
   return next
 }
 
+function stopCasting(look: Look) {
+  delete look.spell
+  delete look.spellForm
+  delete look.spellTwoHand
+}
+
 export const transitions = {
   /**
    * @param inventoryTypeOf  an item's inventory type when known (17 two-hand). Without it the two-hander
@@ -149,7 +155,8 @@ export const transitions = {
 
   /**
    * Changes the character's name, title, guild, level, class or PvP flag. Fields not given stay; an
-   * empty string or null clears one. Values a share link would drop are refused.
+   * empty string or null clears one. Values a share link would drop are refused. A new class stops the
+   * cast, since its spells belong to the old one.
    */
   setIdentity(look: Look, change: { [K in keyof Identity]?: Identity[K] | null | '' }): Result {
     const merged: Record<string, unknown> = { ...look.identity }
@@ -163,6 +170,7 @@ export const transitions = {
     const next = { ...look }
     if (identity) next.identity = identity
     else delete next.identity
+    if (identity?.classId !== look.identity?.classId) stopCasting(next)
     return { look: next }
   },
 
@@ -196,6 +204,7 @@ export const transitions = {
 
   /**
    * Customization option IDs belong to one body model, so changing race, sex, models or form clears them.
+   * A new race stops the cast, as a new class does.
    * With `form`, the race's druid form shows instead of its body; a form's color is the race's own.
    */
   setCharacter(look: Look, race: number, sex: number, models: ModelSet = look.models, characters?: CharactersResponse | null, form?: Form): Result {
@@ -208,6 +217,7 @@ export const transitions = {
     delete next.formChoice
     if (form) next.form = form
     if (form && look.formChoice && look.race === race && look.form === form) next.formChoice = look.formChoice
+    if (look.race !== race) stopCasting(next)
     return { look: next }
   },
 
@@ -418,18 +428,21 @@ export const transitions = {
     return { look: next }
   },
 
-  /** Every character casts these spells (spell IDs) in order in place of an animation; null or none stops casting. */
-  setSpell(look: Look, spellIds: number[] | null, form?: SpellForm): Result {
+  /**
+   * Every character casts these spells (spell IDs) in order in place of an animation; null or none stops
+   * casting. `twoHand` plays their one-hand attacks' two-hand clips.
+   */
+  setSpell(look: Look, spellIds: number[] | null, form?: SpellForm, twoHand?: boolean): Result {
     const ids = spellIds ?? []
     if (!Array.isArray(ids) || !ids.every((id) => Number.isInteger(id) && id > 0)) return { error: 'cast_spell needs spell IDs' }
     if (ids.length > MAX_SPELLS) return { error: `a chain casts at most ${MAX_SPELLS} spells` }
     if (form !== undefined && !SPELL_FORMS.includes(form)) return { error: `a spell is cast in caster, cat, bear or moonkin form, not "${String(form)}"` }
     const next = { ...look }
     delete next.anim
-    delete next.spell
-    delete next.spellForm
+    stopCasting(next)
     if (ids.length) next.spell = [...ids]
     if (ids.length && form) next.spellForm = form
+    if (ids.length && twoHand) next.spellTwoHand = true
     return { look: next }
   },
 
@@ -520,7 +533,7 @@ export function createCommands({ store, searchItems, appUrl, titles, searchSets,
     set_sheathe_on_back: (onBack: boolean) => apply(transitions.setSheatheOnBack(look(), onBack)),
     set_identity: (change: Parameters<typeof transitions.setIdentity>[1]) => apply(transitions.setIdentity(look(), change)),
     set_animation: (name: string) => apply(transitions.setAnimation(look(), name, store.get().animations)),
-    set_spell: (spellIds: number[] | null, form?: SpellForm) => apply(transitions.setSpell(look(), spellIds, form)),
+    set_spell: (spellIds: number[] | null, form?: SpellForm, twoHand?: boolean) => apply(transitions.setSpell(look(), spellIds, form, twoHand)),
     /** Replaces the whole look, e.g. from a saved file. Returns the notices from reading it. */
     open_look: (input: unknown): { look: Look | null; notices: string[] } => {
       const r = normalizeLook(input, { characters: characters()?.races.flatMap((x) => x.sexes.map((s) => ({ race: x.race, sex: s.sex }))) })

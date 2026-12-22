@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'vitest'
 import type { CharacterRace, FormLook, SpellInfo } from './api/types'
-import { animationGroup, animationLabel, characterLabel, formChoiceLabel, formGroups, racesByFaction, spellGroups } from './labels'
+import { animationGroup, animationLabel, characterLabel, formChoiceLabel, formGroups, racesByFaction, spellGroups, spellLabel } from './labels'
 
 const race = (id: number, name: string, faction?: CharacterRace['faction']): CharacterRace =>
   ({ race: id, name, classes: [], sexes: [], faction })
@@ -90,6 +90,7 @@ describe('spellGroups', () => {
     ({ spellId, name, classId, tree, ranks: [spellId], castMs: 0, durationMs: 0, ranged: false, forms: [], needsForm: false, shiftsTo: null, kits: [], missile: null, ...over })
   const spells = [
     sp(686, 'Shadow Bolt', 9, 'Destruction'),
+    sp(172, 'Corruption', 9, 'Affliction'),
     sp(5176, 'Wrath', 11, 'Balance', { forms: ['moonkin'] }),
     sp(5221, 'Shred', 11, 'Feral Combat', { forms: ['cat'], needsForm: true }),
     sp(770, 'Faerie Fire', 11, 'Balance', { forms: ['cat', 'bear', 'moonkin'] }),
@@ -97,19 +98,28 @@ describe('spellGroups', () => {
   ]
   const shape = (gs: ReturnType<typeof spellGroups>) => gs.map((g) => [g.label, g.options.map((o) => o.value)])
 
-  test('a druid\'s spells are grouped by the form that casts them, listed under each; others by talent tree', () => {
+  test('a druid\'s spells are grouped by the form that casts them, listed under each; others in one list per class, by name', () => {
     expect(shape(spellGroups(spells.filter((s) => s.classId === 11), {}))).toEqual([
-      ['Caster form', ['5176:caster', '770:caster', '768:caster']],
-      ['Cat form', ['5221:cat', '770:cat']],
+      ['Caster form', ['768:caster', '770:caster', '5176:caster']],
+      ['Cat form', ['770:cat', '5221:cat']],
       ['Bear form', ['770:bear']],
-      ['Moonkin form', ['5176:moonkin', '770:moonkin']],
+      ['Moonkin form', ['770:moonkin', '5176:moonkin']],
     ])
-    expect(shape(spellGroups(spells, { className: (id) => (id === 9 ? 'Warlock' : 'Druid') }))[0]).toEqual(['Warlock · Destruction', ['686']])
-    expect(shape(spellGroups(spells, { className: () => 'Druid' }))[2]).toEqual(['Druid · Cat form', ['5221:cat', '770:cat']])
+    expect(shape(spellGroups(spells.filter((s) => s.classId === 9)))).toEqual([['Abilities', ['172', '686']]])
+    expect(shape(spellGroups(spells, { className: (id) => (id === 9 ? 'Warlock' : 'Druid') }))[0]).toEqual(['Warlock', ['172', '686']])
+    expect(shape(spellGroups(spells, { className: () => 'Druid' }))[2]).toEqual(['Druid · Cat form', ['770:cat', '5221:cat']])
+  })
+
+  test('an ability with a two-hand version is listed twice, one-hand then two-hand', () => {
+    const kits = [{ kit: 1, start: 3, end: 13, target: 1, anim: 57, models: [] }]
+    const warrior = [sp(5308, 'Execute', 1, 'Fury', { kits }), sp(6673, 'Battle Shout', 1, 'Fury')]
+    expect(spellGroups(warrior).flatMap((g) => g.options.map((o) => [o.value, spellLabel(o)]))).toEqual([
+      ['6673', 'Battle Shout'], ['5308', 'Execute (one-hand)'], ['5308:2h', 'Execute (two-hand)'],
+    ])
   })
 
   test('the next spell in a chain lists only what its form can cast', () => {
-    expect(shape(spellGroups(spells, { castIn: 'cat' }))).toEqual([['Cat form', ['5221:cat', '770:cat']]])
-    expect(shape(spellGroups(spells, { castIn: 'caster' }))).toEqual([['Destruction', ['686']], ['Caster form', ['5176:caster', '770:caster', '768:caster']]])
+    expect(shape(spellGroups(spells, { castIn: 'cat' }))).toEqual([['Cat form', ['770:cat', '5221:cat']]])
+    expect(shape(spellGroups(spells, { castIn: 'caster' }))).toEqual([['Abilities', ['172', '686']], ['Caster form', ['768:caster', '770:caster', '5176:caster']]])
   })
 })

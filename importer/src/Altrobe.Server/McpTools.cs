@@ -296,6 +296,7 @@ public sealed class McpTools(AppState state, TabSession tab)
     [Description("World of Warcraft: Forever dressing room (Altrobe). Every character casts a spell over and over with its effects, such as Fireball, Shadow Bolt or Claw, or a chain of up to 5 in order, such as \"Frostbolt, Fireball, then Frost Nova\". Each class has its abilities; a druid's cast in the form given, or else the form they need (Claw as a cat). An empty name stops casting.")]
     public Task<string> CastSpell([Description("Spell name (any rank's name) or spell ID, or several separated by commas or \"then\"; empty to stop")] string spell, [Description("Class ID, when the name alone is not enough")] int? classId,
         [Description("For a druid: the form the spells are cast in, caster, cat, bear or moonkin, such as moonkin for Wrath as a moonkin")] string? form,
+        [Description("True to play one-hand attacks such as Execute with their two-hand animations (warrior, paladin, hunter, shaman, druid)")] bool? twoHand,
         CancellationToken ct)
     {
         if (string.IsNullOrWhiteSpace(spell)) return Tab("set_spell", new() { ["spellId"] = null }, ct);
@@ -305,6 +306,7 @@ public sealed class McpTools(AppState state, TabSession tab)
             ? new() { ["spellId"] = matches[0].SpellId }
             : new() { ["spellIds"] = new JsonArray([.. matches.Select(m => JsonValue.Create(m.SpellId))]) };
         if (!string.IsNullOrWhiteSpace(form)) args["form"] = form.Trim().ToLowerInvariant();
+        if (twoHand == true) args["twoHand"] = true;
         return Tab("set_spell", args, ct);
     }
 

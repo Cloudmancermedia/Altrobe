@@ -42,7 +42,7 @@ export interface CharacterInput {
   animId?: number
   /** Spells to cast in order, round and round, in place of `animId` (spells.ts spellTimeline,
    * chainTimelines), and the ranged weapon worn, for a hunter shot. */
-  spell?: { infos: SpellInfo[]; ranged?: 'bow' | 'rifle' }
+  spell?: { infos: SpellInfo[]; ranged?: 'bow' | 'rifle'; twoHand?: boolean }
 }
 
 export interface AttachedItem extends Attachment {
@@ -59,6 +59,8 @@ export interface Character {
   drawn: { geosets: number[]; layerFiles: number[] }
   notices: string[]
   mixer: THREE.AnimationMixer | null
+  /** The body clips a spell's timeline plays, by AnimationData ID, in segment order; empty without a spell. */
+  spellAnims: number[]
   itemMixers: THREE.AnimationMixer[]
   update(dt: number): void
   /** Poses the body and every item at time t (seconds), for reproducible checks. */
@@ -306,7 +308,7 @@ export async function buildCharacter({ baseLook, dressed, assets, itemSpeed = 0.
   let timeline: Timeline | null = null
   const windows: SpellWindow[] = []
   if (spell?.infos.length) {
-    const opts = { animations, ranged: spell.ranged }
+    const opts = { animations, ranged: spell.ranged, twoHand: spell.twoHand }
     const ids = new Set(spell.infos.flatMap((info) => timelineClips(info, opts)))
     await Promise.all([...ids].map(async (id) => {
       const clips = await loadAnimation(id)
@@ -485,7 +487,7 @@ export async function buildCharacter({ baseLook, dressed, assets, itemSpeed = 0.
   root.traverse((o) => { if (o.userData.keyBoneId === HEAD_KEY_BONE) headBone ??= o })
 
   return {
-    root, box, attached, notices, mixer, itemMixers, race: baseLook.race, sex: baseLook.sex, form: !!baseLook.form,
+    root, box, attached, notices, mixer, itemMixers, spellAnims: timeline?.segments.map((g) => g.animId) ?? [], race: baseLook.race, sex: baseLook.sex, form: !!baseLook.form,
     drawn: { geosets: look.geosets, layerFiles: look.layers.map((l) => l.fileDataId) },
     update(dt) {
       for (const b of billboards) b.bone.quaternion.copy(b.rest)

@@ -7,6 +7,16 @@ const STAND = 0
 
 // When a body lacks a clip, AnimationData's fallback: the spec's chains for the cast clips.
 const FALLBACK: Record<number, number[]> = { 51: [52, 31], 52: [31], 53: [54, 33, 32], 54: [33, 32] }
+// A one-hand attack's two-hand clip, by AnimationData ID: Attack1H 17 → Attack2H 18, Ready1H 26 → Ready2H 27,
+// Special1H 57 → Special2H 58. The kits name only the one-hand clip; the game swaps by the weapon held.
+const TWO_HAND: Record<number, number> = { 17: 18, 26: 27, 57: 58 }
+// Classes that can wield a two-handed weapon: warrior, paladin, hunter, shaman, druid.
+const TWO_HAND_CLASSES = new Set([1, 2, 3, 7, 11])
+
+/** Whether `spell` has a two-hand version: it plays a one-hand attack and its class can wield two-handers. */
+export function hasTwoHand(spell: SpellInfo): boolean {
+  return TWO_HAND_CLASSES.has(spell.classId) && spell.kits.some((k) => k.anim !== null && k.anim in TWO_HAND)
+}
 
 /** Stand between one cast and the next, so the cast reads as one action. */
 export const REST_MS = 1500
@@ -31,6 +41,8 @@ export interface TimelineOptions {
   clipMs: (animId: number) => number
   /** The ranged weapon worn, for a hunter shot: a bow, or a gun or crossbow (both use the rifle clips). */
   ranged?: 'bow' | 'rifle'
+  /** Play a one-hand attack's two-hand clip (hasTwoHand). */
+  twoHand?: boolean
 }
 
 export interface Segment {
@@ -72,12 +84,13 @@ export interface Timeline {
  * has a cast time (Aimed Shot). An ability with no cast kit whose effect lands on the caster (Shield
  * Wall, a druid's shapeshift) shows that effect while the caster stands.
  */
-export function spellTimeline(spell: SpellInfo, { animations, clipMs, ranged = 'bow' }: TimelineOptions): Timeline {
+export function spellTimeline(spell: SpellInfo, { animations, clipMs, ranged = 'bow', twoHand = false }: TimelineOptions): Timeline {
   const has = new Set(animations.map((a) => a.id))
   const missing: number[] = []
   const resolve = (id: number | null): number => {
     if (id === null || id === STAND) return STAND
-    const found = [id, ...(FALLBACK[id] ?? [])].find((x) => has.has(x))
+    const two = twoHand ? TWO_HAND[id] : undefined
+    const found = [...(two === undefined ? [] : [two]), id, ...(FALLBACK[id] ?? [])].find((x) => has.has(x))
     if (found === undefined) missing.push(id)
     return found ?? STAND
   }

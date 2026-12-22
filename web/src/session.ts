@@ -28,6 +28,7 @@ export function describeLook(s: AppState, full = true) {
     animation: look.anim ?? 'Stand',
     ...(look.spell?.length ? { spell: look.spell.length === 1 ? look.spell[0] : look.spell } : {}),
     ...(look.spell?.length && look.spellForm ? { spellForm: look.spellForm } : {}),
+    ...(look.spell?.length && look.spellTwoHand ? { spellTwoHand: true } : {}),
     compare: look.compare.map((c) => ({
       character: characterLabel(s.characters, c.race, c.sex, c.models),
       ...(c.label ? { label: c.label } : {}),
@@ -87,7 +88,8 @@ export async function runRemoteCommand(cmd: Commands, store: Store<AppState>, co
     // A chain in `spellIds`; `spellId`, one spell, is what servers before chains send.
     set_spell: () => cmd.set_spell(
       Array.isArray(args.spellIds) ? args.spellIds as number[] : args.spellId === null || args.spellId === undefined ? null : [num(args, 'spellId')],
-      (args.form ?? undefined) as SpellForm | undefined),
+      (args.form ?? undefined) as SpellForm | undefined,
+      args.twoHand === true),
   }
   if (command === 'get_look') {
     await settle?.()

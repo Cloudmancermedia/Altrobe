@@ -26,6 +26,8 @@ export interface ViewerCell {
   spell?: number[]
   /** The druid form the spells are cast in (the look's `spellForm`). */
   spellForm?: SpellForm
+  /** Play one-hand attacks with their two-hand clips (the look's `spellTwoHand`). */
+  spellTwoHand?: boolean
   /** Turning slowly; when it stops, the view goes back to the look's camera view. */
   autoRotate?: boolean
   /** The nameplate over the head and the tooltip lines (the first is the name). */
@@ -111,7 +113,7 @@ function StageCell({ stage, cell, count, look, itemSpeed, onNotices, onResolved,
   // Only what changes the dressed result; camera moves do not rebuild the character.
   const worn = cell.outfit ?? look
   const custom = cell.main ? look.custom : cell.custom ?? {}
-  const outfitKey = JSON.stringify([worn.items, worn.hide, custom, cell.main ? look.build : null, cell.anim ?? null, cell.spell ?? null, cell.spellForm ?? null, cell.sheathed ?? false, cell.sheatheOnBack ?? false])
+  const outfitKey = JSON.stringify([worn.items, worn.hide, custom, cell.main ? look.build : null, cell.anim ?? null, cell.spell ?? null, cell.spellForm ?? null, cell.spellTwoHand ?? false, cell.sheathed ?? false, cell.sheatheOnBack ?? false])
   const loadKey = `${specKey}|${outfitKey}|${itemSpeed}`
   const state = done?.key === loadKey ? done.state : 'loading'
 
@@ -143,11 +145,11 @@ function StageCell({ stage, cell, count, look, itemSpeed, onNotices, onResolved,
       const animations = prepared.baseLook.animations ?? []
       let anim = cell.anim ? animations.find((a) => a.name.toLowerCase() === cell.anim!.toLowerCase()) : undefined
       if (cell.anim && !anim) animNotices.push(`${cell.label} has no ${cell.anim} animation; it stands`)
-      let spell: { infos: SpellInfo[]; ranged: 'bow' | 'rifle' } | undefined
+      let spell: { infos: SpellInfo[]; ranged: 'bow' | 'rifle'; twoHand?: boolean } | undefined
       if (infos.length) {
         // A ranged shot plays the ranged attack for the weapon worn: a bow (subclass 2) or a gun or crossbow.
         const ranged = prepared.resolved.find((r) => r.itemId === worn.items.ranged)
-        spell = { infos, ranged: ranged && ranged.itemSubclass !== 2 ? 'rifle' : 'bow' }
+        spell = { infos, ranged: ranged && ranged.itemSubclass !== 2 ? 'rifle' : 'bow', twoHand: cell.spellTwoHand }
         anim = undefined
       }
       if (cancelled) return

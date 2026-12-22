@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'vitest'
 import * as THREE from 'three'
 import type { AnimationInfo, SpellInfo, SpellKit, SpellMissile } from '../api/types'
-import { canCastIn, castForm, chainForm, chainTimelines, effectPlacement, HIT_MS, RELEASE_MS, segmentAt, spellTimeline, TARGET_YARDS, timelineClips, type TimelineOptions } from './spells'
+import { canCastIn, castForm, hasTwoHand, chainForm, chainTimelines, effectPlacement, HIT_MS, RELEASE_MS, segmentAt, spellTimeline, TARGET_YARDS, timelineClips, type TimelineOptions } from './spells'
 
 const model = (fileDataId: number, attachment: number) => ({ fileDataId, attachment, scale: 1, offset: [0, 0, 0], rotation: [0, 0, 0] })
 const kit = (start: number, target: number, anim: number | null, ...models: ReturnType<typeof model>[]): SpellKit =>
@@ -71,6 +71,25 @@ describe('spellTimeline', () => {
 
   test('timelineClips lists the clips to load: every segment\'s animation but Stand', () => {
     expect(timelineClips(fireball, opts())).toEqual([51, 53])
+  })
+
+  test('two-handed, a one-hand attack plays its two-hand clip (57 → 58, 17 → 18), or the one-hand one if the body lacks it', () => {
+    const melee = [...ANIMS, { id: 17, name: 'Attack1H' }, { id: 18, name: 'Attack2H' }, { id: 57, name: 'Special1H' }, { id: 58, name: 'Special2H' }]
+    const execute = spell([kit(3, 1, 57), kit(6, 2, null, model(1, 34))], 0, 0, { classId: 1 })
+    const sinister = spell([kit(3, 1, 17)], 0, 0, { classId: 1 })
+    const castId = (s: SpellInfo, over: Partial<TimelineOptions>) => spellTimeline(s, opts({ animations: melee, ...over })).segments[0].animId
+    expect([castId(execute, {}), castId(execute, { twoHand: true })]).toEqual([57, 58])
+    expect(castId(sinister, { twoHand: true })).toBe(18)
+    expect(castId(execute, { twoHand: true, animations: melee.filter((a) => a.id !== 58) })).toBe(57)
+    expect(castId(fireball, { twoHand: true })).toBe(51)
+  })
+
+  test('an ability has a two-hand version when it plays a one-hand attack and its class can wield two-handers', () => {
+    const execute = spell([kit(3, 1, 57)], 0, 0, { classId: 1 })
+    expect(hasTwoHand(execute)).toBe(true)
+    expect(hasTwoHand({ ...execute, classId: 3 })).toBe(true)
+    expect(hasTwoHand({ ...execute, classId: 4 })).toBe(false)
+    expect(hasTwoHand(fireball)).toBe(false)
   })
 })
 

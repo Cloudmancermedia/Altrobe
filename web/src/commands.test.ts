@@ -250,6 +250,24 @@ describe('transitions', () => {
     expect(transitions.setCharacter(custom, 2, 0, 'sd', characters).look!.custom).toEqual({})
   })
 
+  test('set_spell casts two-handed when asked, and a new cast or race forgets it', () => {
+    const two = transitions.setSpell(bare, [5308], undefined, true).look!
+    expect([two.spell, two.spellTwoHand]).toEqual([[5308], true])
+    expect(transitions.setSpell(two, [5308]).look!.spellTwoHand).toBeUndefined()
+    expect(transitions.setSpell(bare, [], undefined, true).look!.spellTwoHand).toBeUndefined()
+    expect(transitions.setCharacter(two, 5, 1, 'hd', characters).look!.spellTwoHand).toBeUndefined()
+  })
+
+  test('changing race or class stops the cast; sex, models and other identity fields keep it', () => {
+    const casting = { ...bare, spell: [133], spellForm: 'caster' as const, identity: { classId: 8 } }
+    const undead = transitions.setCharacter(casting, 5, 1, 'hd', characters).look!
+    expect([undead.spell, undead.spellForm]).toEqual([undefined, undefined])
+    expect(transitions.setCharacter(casting, 2, 1, 'hd', characters).look!.spell).toEqual([133])
+    const warlock = transitions.setIdentity(casting, { classId: 9 }).look!
+    expect([warlock.spell, warlock.spellForm]).toEqual([undefined, undefined])
+    expect(transitions.setIdentity(casting, { classId: 8, guild: 'Slain' }).look!.spell).toEqual([133])
+  })
+
   test('set_character refuses characters and model sets the server does not have', () => {
     expect(transitions.setCharacter(bare, 7, 0, 'hd', characters).error).toMatch(/no character data/)
     expect(transitions.setCharacter(bare, 2, 1, 'sd', characters).error).toBe('Orc female has no SD model')

@@ -17,7 +17,7 @@ export interface Hooks {
     equip_item(slot: string, itemId: number): { error?: string }
     compare(list: { race: number; sex: number; models?: string }[]): { error?: string }
     get_look(): unknown
-    set_spell(spellIds: number[] | null, form?: string): { error?: string }
+    set_spell(spellIds: number[] | null, form?: string, twoHand?: boolean): { error?: string }
     share_link(): string
   }
   setTime(t: number): void
@@ -32,6 +32,7 @@ export interface Hooks {
   drawn(i: number): { geosets: number[]; layerFiles: number[] }
   /** The spell effect models mounted on view i, and whether each draws now. */
   spellNodes(i: number): { name: string; shown: boolean }[]
+  spellAnims(i: number): number[]
   attached(i: number): { itemId: number; attachmentId: number; rootName: string }[]
   itemNodesLocal(i: number, rootName: string): Record<string, number[]> | null
 }

@@ -106,6 +106,8 @@ export interface Look {
   spell?: number[]
   /** The druid form the spells are cast in, as picked from the Spell list's form groups; absent, the form follows `form`. */
   spellForm?: SpellForm
+  /** The spells' one-hand attacks play their two-hand clips, as picked from the Spell list. */
+  spellTwoHand?: boolean
   identity?: Identity
   /** Weapons put away. */
   sheathed?: boolean
@@ -184,6 +186,8 @@ export function normalizeLook(input: unknown, { characters }: { characters?: Kno
   if (spells.length) look.spell = spells
   if (SPELL_FORMS.includes(input.spellForm as SpellForm)) { if (spells.length) look.spellForm = input.spellForm as SpellForm }
   else if (input.spellForm !== undefined) notices.push(`dropped spellForm ${JSON.stringify(input.spellForm)}: not caster, cat, bear or moonkin`)
+  if (input.spellTwoHand === true) { if (spells.length) look.spellTwoHand = true }
+  else if (input.spellTwoHand !== undefined && input.spellTwoHand !== false) notices.push(`dropped spellTwoHand ${JSON.stringify(input.spellTwoHand)}: not true or false`)
   if (input.sheathed === true) look.sheathed = true
   else if (input.sheathed !== undefined && input.sheathed !== false) notices.push(`dropped sheathed ${JSON.stringify(input.sheathed)}: not true or false`)
   if (input.sheatheOnBack === true) look.sheatheOnBack = true
@@ -318,6 +322,7 @@ export function canonicalLook(look: Look, { defaults = {} }: { defaults?: Record
   if (look.anim && look.anim !== 'Stand') out.anim = look.anim
   if (look.spell?.length) out.spell = look.spell.length === 1 ? look.spell[0] : [...look.spell]
   if (look.spell?.length && look.spellForm) out.spellForm = look.spellForm
+  if (look.spell?.length && look.spellTwoHand) out.spellTwoHand = true
   // A form has no customizations; its outfit stays, since side-by-side characters may wear it.
   if (Object.keys(custom).length && !look.form) out.custom = custom
   if (look.form) out.form = look.form
