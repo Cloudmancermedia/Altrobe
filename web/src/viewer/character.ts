@@ -18,7 +18,7 @@ import { createParticleMesh, type EffectMesh } from './particle-mesh'
 import { createRibbonMesh } from './ribbon-mesh'
 import { ITEM_NAME_SEPARATOR, itemRootName, prefixItemNames } from './prefix'
 import { createSpellPlayer, type SpellPlayer, type SpellWindow } from './spell-player'
-import { playInTurn } from './swings'
+import { playInTurn, type Turn } from './swings'
 import { clipSeconds } from './timing'
 
 export interface AssetUrls {
@@ -38,8 +38,8 @@ export interface CharacterInput {
    * a stand-in, not a verified cause.
    */
   itemSpeed?: number
-  /** Animation ID to play instead of Stand (0). */
-  animId?: number
+  /** Animation ID to play instead of Stand (0); a list plays each in turn, round and round. */
+  animId?: number | number[]
   /** Spells to cast in order, round and round, in place of `animId` (spells.ts spellTimeline,
    * chainTimelines), and the ranged weapon worn, for a hunter shot. */
   spell?: { infos: SpellInfo[]; ranged?: 'bow' | 'rifle'; twoHand?: boolean }
@@ -60,9 +60,11 @@ export interface Character {
   notices: string[]
   mixer: THREE.AnimationMixer | null
   /** The body clips a spell's timeline plays, by AnimationData ID, in segment order; empty without a spell. */
-  spellAnims: number[]
+  spellAnims?: number[]
   itemMixers: THREE.AnimationMixer[]
   update(dt: number): void
+  /** Which clip of the chosen animation plays (a list plays in turn) and how far into it; null when none does. */
+  turn?(): ReturnType<Turn> | null
   /** Poses the body and every item at time t (seconds), for reproducible checks. */
   setTime(t: number): void
   /** Turns the items' billboard bones to `camera`. Call once per frame, after update and camera moves. */
@@ -135,6 +137,8 @@ export async function buildCharacter({ baseLook, dressed, assets, itemSpeed = 0.
   const notices: string[] = []
   const look = { ...baseLook, layers: [...baseLook.layers, ...dressed.layers], geosets: dressed.geosets }
   const show = new Set(look.geosets)
+  // A druid form or a mount: one creature model, shown whole, with nothing customized or dressed.
+  const creature = !!(baseLook.form || baseLook.mountId)
 
   // Composite every character texture type (1 skin, 6 hair, 19 eyes) in the browser, item layers included.
   const [{ textures }, body] = await Promise.all([
@@ -179,8 +183,7 @@ export async function buildCharacter({ baseLook, dressed, assets, itemSpeed = 0.
   for (const o of meshesOf(root)) {
     const data = userData(o)
     o.material = (await submeshMaterial(body.meta, data.submeshIndex, dressed.replaceableTextures)).material
-    // A form's creature model shows all its geosets; nothing customizes or dresses it.
-    o.visible = data.geosetId !== undefined && (!!baseLook.form || show.has(data.geosetId))
+    o.visible = data.geosetId !== undefined && (creature || show.has(data.geosetId))
     if (o.visible && skullGeoset(data.geosetId!) && (o as THREE.SkinnedMesh).isSkinnedMesh) skullMeshes.push(o as THREE.SkinnedMesh)
     // Every primitive shares one vertex buffer, so this is the bind-pose box of the whole model; it
     // avoids Box3.expandByObject, which skins every vertex on the CPU.
@@ -282,10 +285,19 @@ export async function buildCharacter({ baseLook, dressed, assets, itemSpeed = 0.
     attached.push({ ...a, rootName, submeshes: list.length })
   }))
 
-  // An animation other than Stand is its own file of the same bones, whose tracks bind to the body's bone
-  // nodes by name. The converter records each sequence's real duration; glTF clips otherwise end at their
-  // last keyframe.
-  async function loadAnimation(id: number): Promise<THREE.AnimationClip[]> {
+  // The chosen animation on loop: Stand (ID 0, first variation) comes with the model; any other is its
+  // own file of the same bones, whose tracks bind to the body's bone nodes by name. An auto-attack's file
+  // holds every swing, played in turn (playInTurn). The converter records each sequence's real duration;
+  // glTF clips otherwise end at their last keyframe.
+  let mixer: THREE.AnimationMixer | null = null
+  const standClip = () => {
+    const standMeta = body.meta.animations?.find((a) => a.id === 0 && a.variation === 0 && a.name)
+    const stand = standMeta ? body.gltf.animations.find((c) => c.name === standMeta.name) : undefined
+    if (standMeta && stand) stand.duration = clipSeconds(standMeta.durationMs)
+    return stand ? [stand] : []
+  }
+  const loadAnim = async (id: number): Promise<THREE.AnimationClip[]> => {
+    if (id === 0) return standClip()
     try {
       const gltf = await loader.parseAsync(await fetchOnce(bufferCache, assets.anim(baseLook.modelFileDataId, id), (r) => r.arrayBuffer()), '')
       gltf.animations.forEach((clip, i) => {
@@ -294,7 +306,7 @@ export async function buildCharacter({ baseLook, dressed, assets, itemSpeed = 0.
       })
       return gltf.animations
     } catch (e) {
-      notices.push(`animation ${id} could not load (${(e as Error).message}); standing`)
+      notices.push(`animation ${id} could not load (${(e as Error).message}); ${Array.isArray(animId) ? 'skipping it' : 'standing'}`)
       return []
     }
   }
@@ -311,7 +323,7 @@ export async function buildCharacter({ baseLook, dressed, assets, itemSpeed = 0.
     const opts = { animations, ranged: spell.ranged, twoHand: spell.twoHand }
     const ids = new Set(spell.infos.flatMap((info) => timelineClips(info, opts)))
     await Promise.all([...ids].map(async (id) => {
-      const clips = await loadAnimation(id)
+      const clips = await loadAnim(id)
       if (clips[0]) spellClips.set(id, clips[0])
     }))
     const casts = spell.infos.map((info) => spellTimeline(info, { ...opts, clipMs: (id) => (spellClips.get(id)?.duration ?? 1) * 1000 }))
@@ -441,18 +453,20 @@ export async function buildCharacter({ baseLook, dressed, assets, itemSpeed = 0.
     }))
   }
 
-  // The chosen animation on loop, or the spell's timeline: Stand (ID 0, first variation) comes with the
-  // model. An auto-attack's file holds every swing, played in turn (playInTurn).
-  let mixer: THREE.AnimationMixer | null = null
+  // Without a spell, the chosen animation: a list plays the first clip of each in turn; one animation
+  // plays every clip its file holds.
   let main: THREE.AnimationClip[] = []
-  if (animId !== 0 && !timeline) main = await loadAnimation(animId)
-  const standMeta = body.meta.animations?.find((a) => a.id === 0 && a.variation === 0 && a.name)
-  const stand = standMeta ? body.gltf.animations.find((c) => c.name === standMeta.name) : undefined
-  if (standMeta && stand) stand.duration = clipSeconds(standMeta.durationMs)
-  if (main.length === 0 && stand) main = [stand]
+  if (!timeline) {
+    main = Array.isArray(animId)
+      ? (await Promise.all(animId.map(loadAnim))).flatMap((clips) => clips.slice(0, 1))
+      : await loadAnim(animId)
+    if (main.length === 0) main = standClip()
+  }
+  let turn: Turn | null = null
   let player: SpellPlayer | null = null
   if (timeline) {
     mixer = new THREE.AnimationMixer(root)
+    const [stand] = standClip()
     if (stand) spellClips.set(0, stand)
     player = createSpellPlayer({
       mixer, timeline, clips: spellClips, models: segmentModels, windows,
@@ -464,7 +478,7 @@ export async function buildCharacter({ baseLook, dressed, assets, itemSpeed = 0.
     })
   } else if (main.length > 0) {
     mixer = new THREE.AnimationMixer(root)
-    playInTurn(mixer, main)
+    turn = playInTurn(mixer, main)
   }
   // Global sequences run on their own loop whatever else plays. Character models use them for fixed
   // per-race tweaks, e.g. the scale of the shoulder attachment bones (1.7 on the Orc male, 0.65 on the
@@ -480,8 +494,8 @@ export async function buildCharacter({ baseLook, dressed, assets, itemSpeed = 0.
   else mixer?.update(0)
   root.updateMatrixWorld(true)
   // Creature bind poses can be far from how they stand (the Skyborne travel form is five times as tall),
-  // so a form frames on its first pose. It is one small mesh, so skinning it on the CPU is cheap.
-  if (baseLook.form) box.setFromObject(root, true)
+  // so a creature frames on its first pose. It is one small mesh, so skinning it on the CPU is cheap.
+  if (creature) box.setFromObject(root, true)
   root.add(away)
   let headBone: THREE.Object3D | undefined
   root.traverse((o) => { if (o.userData.keyBoneId === HEAD_KEY_BONE) headBone ??= o })
@@ -489,6 +503,7 @@ export async function buildCharacter({ baseLook, dressed, assets, itemSpeed = 0.
   return {
     root, box, attached, notices, mixer, itemMixers, spellAnims: timeline?.segments.map((g) => g.animId) ?? [], race: baseLook.race, sex: baseLook.sex, form: !!baseLook.form,
     drawn: { geosets: look.geosets, layerFiles: look.layers.map((l) => l.fileDataId) },
+    turn: () => turn?.() ?? null,
     update(dt) {
       for (const b of billboards) b.bone.quaternion.copy(b.rest)
       if (player) player.update(dt)

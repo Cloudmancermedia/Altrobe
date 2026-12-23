@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { ApiError, clearCache, features, getCharacters, getStatus, hostedPrompt, selectInstall } from './api/client'
+import { ApiError, clearCache, features, getCharacters, getMounts, getStatus, hostedPrompt, selectInstall } from './api/client'
 import { AboutDialog } from './components/AboutDialog'
 import { AiCounter } from './components/Ai'
 import { copyrightLine, gameDataLine, SUPPORT, TAGLINE, TUTORIAL } from './components/footer'
@@ -7,7 +7,7 @@ import { launchBanner } from './identity/name-rules'
 import type { CharactersResponse, ResolvedItem, Status, TitleInfo } from './api/types'
 import { commands, store, useEditing } from './app-state'
 import { ownSheathing } from './commands'
-import { CharacterPanel, CustomizationPanel } from './components/CharacterPanel'
+import { CharacterPanel, CustomizationPanel, MountPanel } from './components/CharacterPanel'
 import { IdentityPanel } from './components/IdentityPanel'
 import { HostedPromptPanel, PromptPanel } from './components/PromptPanel'
 import { ItemSearch } from './components/Items'
@@ -119,6 +119,8 @@ export default function App() {
       clearCache()
       const ch = await getCharacters()
       store.set({ characters: ch })
+      // For the AI's set_mount; the Mount panel loads its own copy (cached). A build without mounts has none.
+      getMounts().then((m) => store.set({ mounts: m.mounts }), () => store.set({ mounts: [] }))
       // The fragment first: after the first load it holds the current look. Then a preview link's path.
       const fromLink = lookFromLocation({ hash: location.hash, pathname: startPath }, { characters: known(ch) })
       if (fromLink?.look) {
@@ -183,12 +185,12 @@ export default function App() {
   const [panelTab, setPanelTab] = useState<'find' | 'character'>('find')
   const cells: ViewerCell[] = useMemo(() => [
     {
-      key: 'main', main: true, spec: { race: look.race, sex: look.sex, models: look.models, form: look.form, formChoice: look.formChoice },
+      key: 'main', main: true, spec: { race: look.race, sex: look.sex, models: look.models, form: look.form, formChoice: look.formChoice, mount: look.mount },
       label: characterLabel(characters, look.race, look.sex, look.models, look.form),
       identity: identityFor(look.identity, look.race, look.sex, titles), anim: look.anim, spell: look.spell, spellForm: look.spellForm, spellTwoHand: look.spellTwoHand, sheathed: look.sheathed, sheatheOnBack: look.sheatheOnBack, autoRotate: look.autoRotate,
     },
     ...look.compare.map((c, i): ViewerCell => ({
-      key: `compare${i}`, main: false, spec: { race: c.race, sex: c.sex, models: c.models, form: c.form, formChoice: c.formChoice }, custom: c.custom,
+      key: `compare${i}`, main: false, spec: { race: c.race, sex: c.sex, models: c.models, form: c.form, formChoice: c.formChoice, mount: c.mount }, custom: c.custom,
       outfit: c.items ? { items: c.items, hide: c.hide ?? [] } : undefined,
       sheathed: ownSheathing(c) ? c.sheathed : look.sheathed, sheatheOnBack: ownSheathing(c) ? c.sheatheOnBack : look.sheatheOnBack,
       autoRotate: ownSheathing(c) ? c.autoRotate : look.autoRotate,
@@ -201,7 +203,7 @@ export default function App() {
       spellForm: c.anim ? undefined : look.spellForm,
       spellTwoHand: c.anim ? undefined : look.spellTwoHand,
     })),
-  ], [look.race, look.sex, look.models, look.form, look.formChoice, look.compare, look.identity, look.anim, look.spell, look.spellForm, look.spellTwoHand, look.sheathed, look.sheatheOnBack, look.autoRotate, titles, allTitles, characters, identityFor])
+  ], [look.race, look.sex, look.models, look.form, look.formChoice, look.mount, look.compare, look.identity, look.anim, look.spell, look.spellForm, look.spellTwoHand, look.sheathed, look.sheatheOnBack, look.autoRotate, titles, allTitles, characters, identityFor])
 
   // Drop notices from characters no longer on screen.
   const cellKeys = cells.map((c) => c.key).join()
@@ -251,6 +253,7 @@ export default function App() {
           <aside className={`side left${panelTab === 'character' ? '' : ' narrow-hidden'}`} aria-label="Character">
             <ComparePanel characters={characters} look={look} />
             <CharacterPanel characters={characters} look={look} />
+            <MountPanel />
             {/* The AI comes first after the character: Ask, then Identity, whose AI buttons share Ask's daily AI allowance. */}
             {features.assistant && <PromptPanel />}
             {hostedPrompt && <HostedPromptPanel />}

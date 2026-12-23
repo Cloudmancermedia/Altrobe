@@ -22,6 +22,7 @@ public sealed class BuildSession
     readonly Memo<IdentityCatalog> _identity;
     readonly Memo<CharacterCatalog> _characters;
     readonly Memo<FormCatalog> _forms;
+    readonly Memo<MountCatalog> _mounts;
     readonly Memo<ItemResolver> _itemResolver;
     readonly Memo<LookResolver> _looks;
 
@@ -42,6 +43,7 @@ public sealed class BuildSession
         _identity = new(() => new IdentityCatalog(tables));
         _characters = new(() => new CharacterCatalog(tables));
         _forms = new(() => new FormCatalog(tables));
+        _mounts = new(() => new MountCatalog(tables));
         _itemResolver = new(() => new ItemResolver(tables));
         _looks = new(() => new LookResolver(tables, RetailDefaults.Load()));
     }
@@ -58,6 +60,7 @@ public sealed class BuildSession
     public IdentityCatalog Identity => _identity.Value;
     public CharacterCatalog Characters => _characters.Value;
     public FormCatalog Forms => _forms.Value;
+    public MountCatalog Mounts => _mounts.Value;
     public ItemResolver ItemResolver => _itemResolver.Value;
 
     public static BuildSession Open(WowInstall install, WowProduct product, string cacheRoot, IReadOnlyDictionary<int, ClassicItem>? classicItems = null)
@@ -100,8 +103,21 @@ public sealed class BuildSession
     public async Task<FormSet> FormsAsync()
     {
         var forms = Forms.For([.. Characters.Races().Select(r => r.Race)]);
+        return new FormSet(forms, await ClassicAnimationsAsync(forms.SelectMany(f => f.Choices).Select(c => c.ModelFileDataId)));
+    }
+
+    public async Task<MountSet> MountsAsync()
+    {
+        var mounts = Mounts.All();
+        var animations = MountCatalog.Offered(await ClassicAnimationsAsync(mounts.Select(m => m.ModelFileDataId)));
+        return new MountSet(MountCatalog.MarkLocked(mounts, animations), animations);
+    }
+
+    // Each creature model's Classic animations; a model not on disk has none listed.
+    async Task<IReadOnlyDictionary<int, IReadOnlyList<AnimationInfo>>> ClassicAnimationsAsync(IEnumerable<int> modelFileDataIds)
+    {
         var animations = new Dictionary<int, IReadOnlyList<AnimationInfo>>();
-        foreach (var fdid in forms.SelectMany(f => f.Choices).Select(c => c.ModelFileDataId).Distinct())
+        foreach (var fdid in modelFileDataIds.Distinct())
         {
             try
             {
@@ -110,7 +126,7 @@ public sealed class BuildSession
             }
             catch (Exception e) when (e is FileNotFoundException or InvalidDataException) { }
         }
-        return new FormSet(forms, animations);
+        return animations;
     }
 
     // An item with no ItemSparse row goes by its catalog name: cmangos' (ClassicItemNames) or the one the

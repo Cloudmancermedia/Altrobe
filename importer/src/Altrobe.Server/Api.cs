@@ -97,6 +97,14 @@ public static class Api
             return Results.Json(new { build = sel.Session.Build, forms = forms.Forms, animations = forms.Animations });
         });
 
+        // Mounts, the same shape as the hosted bundle's mounts.json. Every animation the mount models have.
+        api.MapGet("/mounts", async (AppState state) =>
+        {
+            if (state.Current is not { } sel) return ApiErrors.NoInstall();
+            var mounts = await sel.Session.MountsAsync();
+            return Results.Json(new { build = sel.Session.Build, mounts = mounts.Mounts, animations = mounts.Animations });
+        });
+
         api.MapGet("/characters/{race}/{sex}", async (string race, string sex, HttpRequest req, AppState state) =>
         {
             if (state.Current is not { } sel) return ApiErrors.NoInstall();

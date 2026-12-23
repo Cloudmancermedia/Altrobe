@@ -38,6 +38,10 @@ public sealed class McpTools(AppState state, TabSession tab)
         - cast_spell makes every character cast a spell over and over with its effects, such as Fireball or Shadow Bolt.
           Each class has its abilities with a visual, druid forms included (Claw casts as a cat); casting
           replaces the animation.
+        - set_mount puts a character on a mount by name ("Gray Kodo") or Mount ID; any race rides any mount, and
+          it sheathes the weapons. list_mounts lists them; newInForever marks the ones Forever added, and a locked
+          one (its model unreleased in this build) cannot be shown yet. A druid form cannot ride. Call compare
+          before giving side-by-side characters their mounts: compare replaces them.
         - To describe the look in words, start from describe_look and keep to the items it names.
         - Race IDs come from list_characters. Customization option and choice IDs come from get_look.
         - Weapons have a type (sword, axe, ...) and hands (one-hand, two-hand, ...). A two-hander in the main
@@ -336,6 +340,17 @@ public sealed class McpTools(AppState state, TabSession tab)
             ? $"No spell \"{spell}\" in the spell list. Spells like it: {string.Join(", ", like)}."
             : $"No spell \"{spell}\" in the spell list. Use the ability's name as the game shows it, such as Fireball or Claw.";
     }
+    [McpServerTool(Name = "list_mounts", ReadOnly = true)]
+    [Description("World of Warcraft: Forever dressing room (Altrobe). Every mount in this build by name and Mount ID, for set_mount. newInForever marks the mounts Forever added; locked ones have an unreleased model and cannot be shown yet.")]
+    public Task<string> ListMounts(CancellationToken ct) => Tab("list_mounts", [], ct);
+
+    [McpServerTool(Name = "set_mount")]
+    [Description("World of Warcraft: Forever dressing room (Altrobe). Put a character on a mount, by name or Mount ID from list_mounts; any race rides any mount, and mounting sheathes the weapons. Leave mount out to get the character off.")]
+    public Task<string> SetMount(
+        [Description("Mount name, such as Gray Kodo, or Mount ID. Leave out to get off the mount.")] string? mount = null,
+        [Description("Which character: 0 is the main one (default), 1 the first side-by-side one")] int character = 0,
+        CancellationToken ct = default) =>
+        Tab("set_mount", new() { ["mount"] = mount, ["character"] = character }, ct);
 
     [McpServerTool(Name = "share_link", ReadOnly = true)]
     [Description("World of Warcraft: Forever dressing room (Altrobe). A link that opens the current look in Altrobe on any computer with Altrobe installed.")]

@@ -1,4 +1,4 @@
-import type { CharacterRace, CharactersResponse, FormChoice, FormLook, ModelSet, SpellInfo } from './api/types'
+import type { CharacterRace, CharactersResponse, FormChoice, FormLook, ModelSet, MountChoice, SpellInfo } from './api/types'
 import { FORMS, SPELL_FORMS, type Form, type SpellForm } from './look/look'
 import { canCastIn, hasTwoHand } from './spells/spells'
 import type { SlotName } from './viewer/dress'
@@ -24,6 +24,24 @@ export function formGroups(races: CharacterRace[], forms: FormLook[]): { form: F
   return FORMS
     .map((form) => ({ form, label: `Druid ${FORM_LABELS[form]}`, races: races.filter((r) => forms.some((f) => f.form === form && f.race === r.race)) }))
     .filter((g) => g.races.length > 0)
+}
+
+/**
+ * A mount's name in the picker. The game has mounts that share a name (two Green Mechanostriders),
+ * so those add their mount ID; a locked one (its model unreleased and unreadable) says so.
+ */
+export function mountLabel(mount: MountChoice, all: MountChoice[] = []): string {
+  const shared = all.some((m) => m.mountId !== mount.mountId && m.name === mount.name)
+  const name = shared ? `${mount.name} (mount ${mount.mountId})` : mount.name
+  return mount.locked ? `${name} (not viewable yet)` : name
+}
+
+/** The mount picker's groups: the mounts new in Forever first, to show them off, then the classic ones. */
+export function mountGroups(mounts: MountChoice[]): { label: string; mounts: MountChoice[] }[] {
+  return [
+    { label: 'New in Forever', mounts: mounts.filter((m) => m.newInForever) },
+    { label: 'Classic', mounts: mounts.filter((m) => !m.newInForever) },
+  ].filter((g) => g.mounts.length > 0)
 }
 
 export function formChoiceLabel(choice: FormChoice, defaultChoiceId: number) {
@@ -87,8 +105,15 @@ const ANIMATIONS: [group: string, labels: Record<string, string>][] = [
 /** The Animation list's groups, in order. Animations with no group of their own go under "Other". */
 export const ANIMATION_GROUPS = [...ANIMATIONS.map(([g]) => g), 'Other']
 
-/** Plain words for an animation: "SpellCastDirected" reads "Cast (aimed)"; a name with no label is split into words. */
-export function animationLabel(name: string): string {
+// On a mount, Jump plays the whole running jump (rideAnimations) and MountSpecial is the mount's own move.
+const RIDING_LABELS: Record<string, string> = { Jump: 'Jump', MountSpecial: 'Special' }
+
+/**
+ * Plain words for an animation: "SpellCastDirected" reads "Cast (aimed)"; a name with no label is split
+ * into words. `riding`: as the mount plays it.
+ */
+export function animationLabel(name: string, riding = false): string {
+  if (riding && RIDING_LABELS[name]) return RIDING_LABELS[name]
   for (const [, labels] of ANIMATIONS) if (labels[name]) return labels[name]
   return name.replace(/([a-z])([A-Z0-9])/g, '$1 $2')
 }

@@ -4,7 +4,9 @@ import { canCastIn, chainForm } from '../spells/spells'
 import type { ResolvedItem, SpellInfo } from '../api/types'
 import type { Look, SpellForm, View } from '../look/look'
 import { buildCharacter, type AssetUrls } from './character'
+import { rideAnimations } from './mount'
 import { prepareCharacter, type CharacterSpec } from './prepare'
+import { ride } from './ride'
 import { tooltipClass, type TooltipMode } from './tooltip'
 import { Stage, type StageView } from './stage'
 
@@ -109,7 +111,7 @@ function StageCell({ stage, cell, count, look, itemSpeed, onNotices, onResolved,
     return () => { view.nameplate = null }
   }, [view, plate])
 
-  const specKey = `${cell.spec.race}:${cell.spec.sex}:${cell.spec.models}:${cell.spec.form ?? ''}:${cell.spec.formChoice ?? ''}`
+  const specKey = `${cell.spec.race}:${cell.spec.sex}:${cell.spec.models}:${cell.spec.form ?? ''}:${cell.spec.formChoice ?? ''}:${cell.spec.mount ?? ''}`
   // Only what changes the dressed result; camera moves do not rebuild the character.
   const worn = cell.outfit ?? look
   const custom = cell.main ? look.custom : cell.custom ?? {}
@@ -136,24 +138,38 @@ function StageCell({ stage, cell, count, look, itemSpeed, onNotices, onResolved,
       for (const info of infos.slice(1)) {
         if (!canCastIn(info, form)) animNotices.push(`${info.name} can't be cast in ${form ?? 'caster'} form; this chain shows ${form ?? 'caster'} form`)
       }
-      const spec = infos.length ? { ...cell.spec, form } : cell.spec
+      // A cast plays on foot: the rider's body can't cast in the saddle, and a shapeshift can't ride.
+      if (infos.length && cell.spec.mount) animNotices.push(`${cell.label} casts on foot; the mount shows again when the cast stops`)
+      const spec = infos.length ? { ...cell.spec, form, mount: undefined } : cell.spec
       if (cancelled) return
       const prepared = await prepareCharacter(spec, { ...look, items: worn.items, hide: worn.hide, sheathed: cell.sheathed, sheatheOnBack: cell.sheatheOnBack, custom }, cell.main)
       if (cancelled) return
       onResolved?.(prepared.resolved)
-      // The look names an animation; each character plays it if its body model has it, else stands.
-      const animations = prepared.baseLook.animations ?? []
-      let anim = cell.anim ? animations.find((a) => a.name.toLowerCase() === cell.anim!.toLowerCase()) : undefined
-      if (cell.anim && !anim) animNotices.push(`${cell.label} has no ${cell.anim} animation; it stands`)
-      let spell: { infos: SpellInfo[]; ranged: 'bow' | 'rifle'; twoHand?: boolean } | undefined
-      if (infos.length) {
-        // A ranged shot plays the ranged attack for the weapon worn: a bow (subclass 2) or a gun or crossbow.
-        const ranged = prepared.resolved.find((r) => r.itemId === worn.items.ranged)
-        spell = { infos, ranged: ranged && ranged.itemSubclass !== 2 ? 'rifle' : 'bow', twoHand: cell.spellTwoHand }
-        anim = undefined
+      // The look names an animation; each character plays it if its body model has it, else stands. On a
+      // mount, the mount plays it (Jump as its parts in turn) and the rider holds the Mount pose.
+      let character
+      if (prepared.mount) {
+        const { mount } = prepared
+        const ids = rideAnimations(cell.anim, prepared.baseLook.animations ?? [], mount.baseLook.animations ?? [])
+        animNotices.push(...ids.notices.map((n) => `${cell.label}: ${n}`))
+        const [rider, steed] = await Promise.all([
+          buildCharacter({ baseLook: prepared.baseLook, dressed: prepared.dressed, assets: assets(prepared.baseLook.build), itemSpeed, animId: ids.rider }),
+          buildCharacter({ baseLook: mount.baseLook, dressed: mount.dressed, assets: assets(mount.baseLook.build), itemSpeed, animId: ids.mount }),
+        ])
+        character = ride(rider, steed, mount.scale, ids.airborne)
+      } else {
+        let anim = cell.anim ? prepared.baseLook.animations?.find((a) => a.name.toLowerCase() === cell.anim!.toLowerCase()) : undefined
+        if (cell.anim && !anim) animNotices.push(`${cell.label} has no ${cell.anim} animation; it stands`)
+        let spell: { infos: SpellInfo[]; ranged: 'bow' | 'rifle'; twoHand?: boolean } | undefined
+        if (infos.length) {
+          // A ranged shot plays the ranged attack for the weapon worn: a bow (subclass 2) or a gun or crossbow.
+          const ranged = prepared.resolved.find((r) => r.itemId === worn.items.ranged)
+          spell = { infos, ranged: ranged && ranged.itemSubclass !== 2 ? 'rifle' : 'bow', twoHand: cell.spellTwoHand }
+          anim = undefined
+        }
+        if (cancelled) return
+        character = await buildCharacter({ baseLook: prepared.baseLook, dressed: prepared.dressed, assets: assets(prepared.baseLook.build), itemSpeed, animId: anim?.id, spell })
       }
-      if (cancelled) return
-      const character = await buildCharacter({ baseLook: prepared.baseLook, dressed: prepared.dressed, assets: assets(prepared.baseLook.build), itemSpeed, animId: anim?.id, spell })
       if (cancelled) { character.dispose(); return }
       // A spell that changes form frames the new shape, as choosing that form does.
       const framed = `${specKey}:${spec.form ?? ''}`

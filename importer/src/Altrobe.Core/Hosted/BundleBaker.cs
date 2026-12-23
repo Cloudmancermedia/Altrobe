@@ -20,6 +20,7 @@ public interface IBundleSource
     IReadOnlyList<ItemSetInfo> Sets { get; }
     Task<CharacterLook?> LookAsync(int race, int sex, ModelSet set);
     Task<FormSet> FormsAsync();
+    Task<MountSet> MountsAsync();
     ResolvedItem ResolveItem(int itemId, int race, int sex, ModelSet set);
     // [meta json, glb] paths of the converted model; throws FileNotFoundException when it is missing.
     Task<string[]> ModelAsync(uint fdid);
@@ -50,6 +51,7 @@ public sealed class BuildSessionSource(BuildSession session) : IBundleSource
     public IReadOnlyList<ItemSetInfo> Sets => session.Sets.All;
     public Task<CharacterLook?> LookAsync(int race, int sex, ModelSet set) => session.LookAsync(race, sex, LookResolver.DefaultClassId, set);
     public Task<FormSet> FormsAsync() => session.FormsAsync();
+    public Task<MountSet> MountsAsync() => session.MountsAsync();
     public ResolvedItem ResolveItem(int itemId, int race, int sex, ModelSet set) => session.ResolveItem(itemId, race, sex, set);
     public Task<string[]> ModelAsync(uint fdid) => session.ModelAsync(fdid);
     public Task<string> TextureAsync(uint fdid) => session.TextureAsync(fdid);
@@ -87,6 +89,7 @@ public sealed record BakeResult(BundleManifest Manifest, IReadOnlyList<string> F
 //   {product}/{build}/manifest.json              counts and anything that failed to convert
 //   {product}/{build}/characters.json            races and every base look ("race-sex-hd|sd")
 //   {product}/{build}/forms.json                 druid forms per race, and each form model's animations
+//   {product}/{build}/mounts.json                every mount, and each mount model's animations
 //   {product}/{build}/catalog.json, sets.json    for search in the browser
 //   {product}/{build}/notable.json               notable sets per race: "all" and each class ID
 //   {product}/{build}/set-pieces.json            every item that is a piece of some set
@@ -191,6 +194,18 @@ public static class BundleBaker
             foreach (var a in offered) anims.Add((model, a.Id));
         Write(Path.Combine(buildDir, "forms.json"), new { build = source.Build, forms = formSet.Forms, animations = formAnimations });
         log?.Invoke($"{formSet.Forms.Count} druid forms");
+
+        var mountSet = await source.MountsAsync();
+        var mountAnimations = MountCatalog.Offered(mountSet.Animations);
+        foreach (var m in mountSet.Mounts)
+        {
+            models.Add(m.ModelFileDataId);
+            foreach (var t in m.Textures) textures.Add(t);
+        }
+        foreach (var (model, offered) in mountAnimations)
+            foreach (var a in offered) anims.Add((model, a.Id));
+        Write(Path.Combine(buildDir, "mounts.json"), new { build = source.Build, mounts = mountSet.Mounts, animations = mountAnimations });
+        log?.Invoke($"{mountSet.Mounts.Count} mounts");
 
         // Catalog and sets. A limited bake keeps the limited sets' pieces, so each set is whole.
         var sets = options.LimitSets is { } ls ? source.Sets.Take(ls).ToList() : source.Sets;
@@ -301,7 +316,7 @@ public static class BundleBaker
 
         var counts = new Dictionary<string, int>
         {
-            ["races"] = source.Races.Count, ["looks"] = looks.Count, ["forms"] = formSet.Forms.Count, ["items"] = items.Count, ["sets"] = sets.Count,
+            ["races"] = source.Races.Count, ["looks"] = looks.Count, ["forms"] = formSet.Forms.Count, ["mounts"] = mountSet.Mounts.Count, ["items"] = items.Count, ["sets"] = sets.Count,
             ["resolvedItems"] = resolved, ["models"] = copiedModels, ["textures"] = copiedTextures, ["animations"] = copiedAnims,
         };
         var manifest = new BundleManifest(source.Product, source.Build, source.BuildName, AssetConverter.OutputVersion, counts,

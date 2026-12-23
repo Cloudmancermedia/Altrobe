@@ -17,6 +17,7 @@ export interface RemoteReply { ok: boolean; result?: unknown; error?: string }
 export function describeLook(s: AppState, full = true) {
   const { look } = s
   const choiceName = (name: string, i: number) => name || `#${i + 1}`
+  const mount = (id: number | undefined) => id ? { mount: { mountId: id, name: s.mounts.find((m) => m.mountId === id)?.name ?? null } } : {}
   const named = (items: Look['items']) =>
     Object.fromEntries(Object.entries(items).map(([slot, id]) => [slot, { itemId: id, name: s.itemInfo[id as number]?.name ?? null }]))
   return {
@@ -29,10 +30,12 @@ export function describeLook(s: AppState, full = true) {
     ...(look.spell?.length ? { spell: look.spell.length === 1 ? look.spell[0] : look.spell } : {}),
     ...(look.spell?.length && look.spellForm ? { spellForm: look.spellForm } : {}),
     ...(look.spell?.length && look.spellTwoHand ? { spellTwoHand: true } : {}),
+    ...mount(look.mount),
     compare: look.compare.map((c) => ({
       character: characterLabel(s.characters, c.race, c.sex, c.models),
       ...(c.label ? { label: c.label } : {}),
       ...(c.items ? { items: named(c.items), ...(c.hide?.length ? { hidden: c.hide } : {}) } : { wears: 'main outfit' }),
+      ...mount(c.mount),
     })),
     customization: s.options.map((o) => {
       const current = look.custom[String(o.optionId)] ?? o.defaultChoiceId
@@ -90,6 +93,7 @@ export async function runRemoteCommand(cmd: Commands, store: Store<AppState>, co
       Array.isArray(args.spellIds) ? args.spellIds as number[] : args.spellId === null || args.spellId === undefined ? null : [num(args, 'spellId')],
       (args.form ?? undefined) as SpellForm | undefined,
       args.twoHand === true),
+    set_mount: () => cmd.set_mount((args.mount ?? null) as string | number | null, (args.character ?? 0) as number),
   }
   if (command === 'get_look') {
     await settle?.()
@@ -101,6 +105,7 @@ export async function runRemoteCommand(cmd: Commands, store: Store<AppState>, co
     return { ok: true, result: { text: await cmd.describe_look() } }
   }
   if (command === 'list_animations') return { ok: true, result: { animations: store.get().animations.map((a) => a.name) } }
+  if (command === 'list_mounts') return { ok: true, result: { mounts: cmd.list_mounts() } }
   if (command === 'share_link') return { ok: true, result: { link: cmd.share_link() } }
   // Own keys only: every object also answers to toString, constructor and the like.
   const run = Object.hasOwn(change, command) ? change[command] : undefined

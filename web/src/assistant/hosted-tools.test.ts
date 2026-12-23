@@ -197,14 +197,14 @@ describe('hosted tools', () => {
     await run('equip_item', { slot: 'head', itemId: 1 })
     await run('compare', { characters: [{ race: 5, sex: 1 }] })
     await run('set_animation', { name: 'Run' })
-    store.set({ look: { ...store.get().look, identity: { firstName: 'Morgwyn' } } })
+    store.set({ look: { ...store.get().look, mount: 6, identity: { firstName: 'Morgwyn' } } })
     const kept = await run('start', { new_look: false })
     expect(kept.json).toMatchObject({ new_look: false, look: { compare: [expect.anything()] } })
     expect(store.get().look.items).toEqual({ head: 1 })
     const fresh = await run('start', { new_look: true })
     expect(fresh.json).toMatchObject({ new_look: true })
     const look = store.get().look
-    expect([look.items, look.compare, look.anim]).toEqual([{}, [], undefined])
+    expect([look.items, look.compare, look.anim, look.mount]).toEqual([{}, [], undefined, undefined])
     expect([look.race, look.sex, look.identity?.firstName]).toEqual([2, 0, 'Morgwyn'])
   })
 
@@ -533,6 +533,18 @@ describe('hosted tools', () => {
     expect(wrong).toMatchObject({ status: 'error', json: { error: expect.stringContaining('High Warlord') } })
     expect((await run('set_identity', { title: '' })).status).toBe('success')
     expect(store.get().look.identity?.titleId).toBeUndefined()
+  })
+
+  test('set_mount puts a character on a mount by name, and a miss names the mounts to pick from', async () => {
+    const { run, store } = setup()
+    store.set({ mounts: [{ mountId: 6, name: 'Brown Horse', modelFileDataId: 1, textures: [], scale: 1 }, { mountId: 71, name: 'Gray Kodo', modelFileDataId: 2, textures: [], scale: 1 }] })
+    expect((await run('set_mount', { mount: 'Gray Kodo' })).json).toMatchObject({ mount: { mountId: 71, name: 'Gray Kodo' } })
+    await run('compare', { characters: [{ race: 5, sex: 1 }] })
+    expect((await run('set_mount', { mount: 'horse', character: 1 })).status).toBe('success')
+    expect(store.get().look.compare[0].mount).toBe(6)
+    expect(await run('set_mount', { mount: 'dragon' })).toMatchObject({ status: 'error', json: { error: 'no mount matches "dragon". Mounts: Brown Horse, Gray Kodo.' } })
+    expect((await run('set_mount', { mount: '' })).status).toBe('success')
+    expect(store.get().look.mount).toBeUndefined()
   })
 
   test('set_view turns the camera; get_look says who the character is', async () => {

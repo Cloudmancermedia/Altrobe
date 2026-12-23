@@ -293,6 +293,26 @@ test('Arcane Missiles fires a missile each second of its channel, each landing i
   await expect(page.locator('.notices')).not.toContainText('Arcane Missiles')
 })
 
+test('Dismount shows only on a mount and takes the character off it, and so does Clear all', async ({ page }) => {
+  await openApp(page)
+  const picker = page.getByLabel('Ride', { exact: true })
+  const mount = () => call(page, (h) => (h.commands.get_look() as { mount?: number }).mount)
+  const dismount = page.getByRole('button', { name: 'Dismount' })
+  await expect(dismount).toHaveCount(0)
+  await picker.selectOption({ label: 'Brown Horse' })
+  await expect.poll(mount).toBeTruthy()
+  await dismount.click()
+  await expect.poll(mount).toBeUndefined()
+  await expect(picker).toHaveValue('')
+  await expect(dismount).toHaveCount(0)
+
+  // A mount alone is something to clear.
+  await picker.selectOption({ label: 'Brown Horse' })
+  await expect.poll(mount).toBeTruthy()
+  await page.getByRole('button', { name: 'Clear all' }).click()
+  await expect.poll(mount).toBeUndefined()
+})
+
 test('the Animation list reads in plain words, grouped, and picking one plays the game\'s animation', async ({ page }) => {
   await openApp(page)
   const anim = page.getByLabel('Animation', { exact: true })
@@ -701,4 +721,16 @@ test('a warrior attack is listed one-handed and two-handed, and each plays its o
   await spell.selectOption({ label: 'Execute (one-hand)' })
   expect(await call(page, (h) => (h.commands.get_look() as { spellTwoHand?: boolean }).spellTwoHand)).toBeUndefined()
   await expect.poll(() => call(page, (h) => h.spellAnims(0))).toContain(57)
+})
+
+test('a mounted character casts on foot, and the mount comes back when the cast stops', async ({ page }) => {
+  await openApp(page)
+  await page.getByLabel('Ride', { exact: true }).selectOption({ label: 'Brown Horse' })
+  const spell = page.getByLabel('Spell', { exact: true })
+  await spell.selectOption({ label: 'Shadow Bolt' })
+  await expect(page.locator('.notices')).toContainText('casts on foot')
+  await expect.poll(() => call(page, (h) => h.spellAnims(0).length)).toBeGreaterThan(0)
+  expect(await call(page, (h) => (h.commands.get_look() as { mount?: number }).mount)).toBeTruthy()
+  await spell.selectOption({ label: 'No spell' })
+  await expect(page.locator('.notices')).not.toContainText('casts on foot')
 })

@@ -159,10 +159,36 @@ export interface FormsResponse {
   animations: Record<string, AnimationInfo[]>
 }
 
+// GET /api/v1/mounts, and mounts.json in a bundle: every mount, which any character can ride. Textures
+// fill the mount model's creature skin slots (M2 texture types 11 to 13) in order; 0 leaves a slot empty.
+export interface MountChoice {
+  /** The game's Mount ID, which a look stores. */
+  mountId: number
+  name: string
+  modelFileDataId: number
+  textures: number[]
+  /** The size the game draws the mount at (the creature display's scale times its model's). */
+  scale: number
+  /** Which of its rider's BaseLook.mountScaleOther values scales it. Absent in older bundles: 0. */
+  mountScaleOtherIndex?: number
+  /** Classic Era doesn't have the spell it comes from. Absent when false. */
+  newInForever?: boolean
+  /** Its model can't be read from this build: unreleased models ship encrypted. Absent when false. */
+  locked?: boolean
+}
+export interface MountsResponse {
+  build: string
+  mounts: MountChoice[]
+  /** Each mount model's animations, by model FileDataID. */
+  animations: Record<string, AnimationInfo[]>
+}
+
 export interface BaseLook {
   name?: string
   /** Set for a druid form (formCharacter), which has no body, layout or gear. */
   form?: string
+  /** Set for a mount (mountCharacter), which, like a form, has no body, layout or gear. */
+  mountId?: number
   character?: string
   build: string
   models: ModelSet
@@ -172,6 +198,8 @@ export interface BaseLook {
   chrModelId: number
   modelFileDataId: number
   textureLayoutId: number
+  /** How much this body scales a mount it rides, picked by MountChoice.mountScaleOtherIndex. Absent in older bundles. */
+  mountScaleOther?: number[]
   layout?: { ID: number; Width: number; Height: number }
   choices: LookChoice[]
   geosets: number[]
