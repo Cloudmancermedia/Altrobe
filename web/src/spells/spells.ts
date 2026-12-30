@@ -3,6 +3,10 @@ import type { AnimationInfo, SpellInfo, SpellKit, SpellMissile, SpellModel } fro
 // Visual events (SpellVisualEvent.StartEvent): 1 precast, 3 cast, 11 channel (Phase 3 — Spell Casts Spec).
 const PRECAST = 1, CAST = 3, IMPACT = 6, AURA = 7, CHANNEL = 11
 const CASTER = 1, TARGET = 2
+// TargetType 4 is undocumented. In the Forever data it repeats the caster kit on every spell that lands on
+// the caster, and holds the only hit effect of the 22 spells aimed at an enemy (Rend, Immolate), so it is
+// read as the unit the spell hits.
+const HIT = 4
 const STAND = 0
 
 // When a body lacks a clip, AnimationData's fallback: the spec's chains for the cast clips.
@@ -138,7 +142,7 @@ export function spellTimeline(spell: SpellInfo, { animations, clipMs, ranged = '
   // stand at the end.
   // A spell that lands on the caster (onSelf) shows its caster-side impact and aura kits there, and nothing
   // on the enemy; one that reaches an enemy shows its target-side ones on the enemy.
-  const landing = (kits: SpellKit[]) => kits.filter((k) => (k.start === IMPACT || k.start === AURA) && k.target === TARGET).flatMap((k) => k.models)
+  const landing = (kits: SpellKit[]) => kits.filter((k) => (k.start === IMPACT || k.start === AURA) && (k.target === TARGET || k.target === HIT)).flatMap((k) => k.models)
   const onCaster = spell.onSelf && !self
     ? spell.kits.filter((k) => (k.start === IMPACT || k.start === AURA) && k.target === CASTER).flatMap((k) => k.models)
     : []

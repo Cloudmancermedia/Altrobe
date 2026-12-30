@@ -128,6 +128,18 @@ describe('spellTimeline, missile and hit on the off-screen enemy (Step 3)', () =
     expect(spellTimeline(spell([kit(3, 1, 55, model(165658, 19))]), opts()).hits).toEqual([])
   })
 
+  test('a kit on the unit the spell hits (TargetType 4) lands on the enemy (Rend\'s blood splash)', () => {
+    const rend = spell([kit(3, 1, 57), kit(6, 4, null, model(165737, 34))], 0, 0, { classId: 1 })
+    expect(spellTimeline(rend, opts()).hits.map((h) => h.models)).toEqual([[model(165737, 34)]])
+  })
+
+  test('on a spell that lands on the caster, a TargetType 4 kit repeats the caster kit and is not drawn twice (Lay on Hands)', () => {
+    const layOnHands = spell([kit(3, 1, 54), kit(6, 1, null, model(166452, 34)), kit(6, 4, null, model(166452, 34))], 0, 0, { onSelf: true })
+    const t = spellTimeline(layOnHands, opts())
+    expect(t.selfHits.map((h) => h.models)).toEqual([[model(166452, 34)]])
+    expect(t.hits).toEqual([])
+  })
+
   test('a channel\'s hit on the enemy lasts the channel (Drain Life)', () => {
     const drainLife = spell([kit(11, 2, 124, model(12, 21)), kit(7, 2, null, model(13, 34))], 0, 5000)
     expect(spellTimeline(drainLife, opts()).hits).toEqual([{ from: 0, to: 5000, models: [model(13, 34)] }])
