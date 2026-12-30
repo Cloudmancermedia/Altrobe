@@ -78,7 +78,10 @@ Assets are converted on first request and cached with `Cache-Control: immutable`
   does; wind and model particles are not drawn. `ribbons` lists its ribbon
   emitters (spell missile and impact trails): bone, offset, texture, material, edge rate and
   lifetime, and colour, alpha, height, atlas cell and visibility tracks. The web app draws each as a
-  trail behind its bone.
+  trail behind its bone. `colorTracks` holds the model's colour and texture-weight tracks, and each
+  texture unit names its `colorIndex` and `textureWeightComboIndex`. On item and effect models the
+  web app multiplies the texture by the colour and fades it by the colour's alpha times the weight,
+  so spell glow planes tint and fade out.
 - `GET /assets/{build}/textures/{fdid}.png` (any BLP texture, item icons included)
 - `GET /assets/{build}/anims/{model}/{animId}.glb`: one animation for a body model's bones, with no
   meshes; the viewer plays it on the body it already loaded. `404` when the model has no such animation.

@@ -295,6 +295,36 @@ public class ParticleTests
     }
 
     [Fact]
+    public void ExportsMeshColorAndTransparencyTracks()
+    {
+        // One M2Color (rgb track, fixed16 alpha track) and two texture weights, with the weight combo
+        // table pointing combo 0 at weight 1. Holy Light's glow planes are tinted and faded this way.
+        var m2 = M2Model.Parse(Model((m, _) =>
+        {
+            var c = m.Alloc(40);
+            m.Track(c, [(0, a => { m.F32(a, 1f); m.F32(a + 4, 0.9f); m.F32(a + 8, 0.3f); })], 12);
+            m.Track(c + 20, [(0, a => m.I16(a, 16384))], 2);
+            m.Arr(0x48, 1, c);
+            var w = m.Alloc(40);
+            m.Track(w, [(0, a => m.I16(a, 32767))], 2);
+            m.Track(w + 20, [(0, a => m.I16(a, 0)), (300, a => m.I16(a, 32767)), (900, a => m.I16(a, 0))], 2);
+            m.Arr(0x58, 2, w);
+            var combos = m.Alloc(2);
+            m.U16(combos, 1);
+            m.Arr(0x90, 1, combos);
+        }));
+        var fades = JsonNode.Parse(M2Colors.Export(m2, _ => throw new FileNotFoundException()).ToJsonString())!;
+
+        var color = fades["colors"]![0]!;
+        Assert.Equal([0f, 1f, 0.9f, 0.3f], Floats(color["rgb"]!["keys"]![0]));
+        Assert.Equal([0f, 16384 / 32767f], Floats(color["alpha"]!["keys"]![0]));
+        var weight = fades["textureWeights"]![1]!;
+        Assert.Equal(1000, weight["durationMs"]!.GetValue<int>());
+        Assert.Equal([300f, 1f], Floats(weight["keys"]![1]));
+        Assert.Equal([1], fades["textureWeightCombos"]!.AsArray().Select(x => x!.GetValue<int>()));
+    }
+
+    [Fact]
     public void AModelWithoutEmittersExportsNone()
     {
         var bytes = Model();

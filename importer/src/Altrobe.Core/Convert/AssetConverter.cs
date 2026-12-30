@@ -14,7 +14,9 @@ public static class AssetConverter
     // 3: an auto-attack's animation file holds every swing, not only the first.
     // 4: model metadata gains ribbon emitters (spell missile and impact trails), and particle emitters
     //    gain twinkle scale, multi-texture and EXP2 fields.
-    public const int OutputVersion = 4;
+    // 5: model metadata gains colour and transparency tracks (colorTracks), which tint and fade
+    //    texture units such as spell glow planes.
+    public const int OutputVersion = 5;
 
     public sealed record ConvertedModel(byte[] Glb, byte[] MetaJson, IReadOnlyList<uint> HardcodedTextures);
 

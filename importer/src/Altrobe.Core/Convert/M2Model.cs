@@ -169,7 +169,7 @@ sealed class M2Model : IM2Skeleton
 sealed class M2Skin
 {
     public record Submesh(ushort SkinSectionId, ushort Level, ushort VertexStart, ushort VertexCount, int TriangleStart, int TriangleCount);
-    public record Batch(byte Flags, sbyte Priority, ushort ShaderId, ushort SkinSectionIndex, ushort MaterialIndex, ushort MaterialLayer, ushort TextureCount, ushort TextureComboIndex);
+    public record Batch(byte Flags, sbyte Priority, ushort ShaderId, ushort SkinSectionIndex, short ColorIndex, ushort MaterialIndex, ushort MaterialLayer, ushort TextureCount, ushort TextureComboIndex, ushort TextureWeightComboIndex);
 
     public ushort[] Indices = [];   // skin vertex list -> global M2 vertex index
     public ushort[] Triangles = []; // triangle corners, each an index into Indices
@@ -201,7 +201,7 @@ sealed class M2Skin
         for (var i = 0; i < bCount; i++)
         {
             var o = (int)bOfs + i * 24;
-            s.Batches[i] = new Batch(d[o], (sbyte)d[o + 1], U16(d, o + 2), U16(d, o + 4), U16(d, o + 10), U16(d, o + 12), U16(d, o + 14), U16(d, o + 16));
+            s.Batches[i] = new Batch(d[o], (sbyte)d[o + 1], U16(d, o + 2), U16(d, o + 4), (short)U16(d, o + 8), U16(d, o + 10), U16(d, o + 12), U16(d, o + 14), U16(d, o + 16), U16(d, o + 20));
         }
         return s;
     }

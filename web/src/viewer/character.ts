@@ -15,6 +15,7 @@ import type { Attachment, Dressed } from './dress'
 import { m2Material } from './m2-material'
 import { measureSkull, skullGeoset, type Skull } from './nameplate'
 import { createParticleMesh, type EffectMesh } from './particle-mesh'
+import { createColorTint, hasColorTracks } from './unit-color'
 import { createRibbonMesh } from './ribbon-mesh'
 import { ITEM_NAME_SEPARATOR, itemRootName, prefixItemNames } from './prefix'
 import { createSpellPlayer, type SpellPlayer, type SpellWindow } from './spell-player'
@@ -212,8 +213,15 @@ export async function buildCharacter({ baseLook, dressed, assets, itemSpeed = 0.
     own?: { mixers: THREE.AnimationMixer[]; emitters: EffectMesh[] }) => {
     const list = meshesOf(item.gltf.scene)
     for (const o of list) {
-      o.material = (await submeshMaterial(item.meta, userData(o).submeshIndex, replaceableTextures)).material
+      const submeshIndex = userData(o).submeshIndex
+      o.material = (await submeshMaterial(item.meta, submeshIndex, replaceableTextures)).material
       o.frustumCulled = false // bounds are in the item's bind pose, not where the bone carries it
+      const unit = item.meta.geosets.find((g) => g.submeshIndex === submeshIndex)?.textureUnits?.[0]
+      if (unit?.textures?.[0] && hasColorTracks(item.meta, unit)) {
+        const tint = createColorTint(item.meta, unit, o, itemSpeed)
+        emitters.push(tint)
+        own?.emitters.push(tint)
+      }
     }
     prefixItemNames(item.gltf.scene, item.gltf.animations, rootName)
     for (const b of item.meta.bones ?? []) {

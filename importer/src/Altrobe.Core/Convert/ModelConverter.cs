@@ -301,6 +301,7 @@ static class ModelConverter
             ["attachments"] = attachments,
             ["particles"] = M2Particles.Export(m2, open),
             ["ribbons"] = M2Ribbons.Export(m2, open),
+            ["colorTracks"] = M2Colors.Export(m2, open),
         };
 
         var hardcoded = m2.Textures.Where(t => t.Type == 0 && t.FileDataId != 0).Select(t => t.FileDataId).Distinct().ToArray();
@@ -536,6 +537,9 @@ static class ModelConverter
                 ["blendMode"] = mat?.BlendMode,
                 ["materialFlags"] = mat?.Flags,
                 ["materialLayer"] = b.MaterialLayer,
+                // Indexes into colorTracks.colors and colorTracks.textureWeightCombos (M2Colors); -1 is none.
+                ["colorIndex"] = b.ColorIndex,
+                ["textureWeightComboIndex"] = b.TextureWeightComboIndex,
                 ["textures"] = layers,
             });
         }

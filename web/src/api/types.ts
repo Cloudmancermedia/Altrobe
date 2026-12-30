@@ -333,6 +333,10 @@ export interface ModelTextureUnit {
   blendMode?: number
   materialFlags?: number
   textures: ModelTextureRef[]
+  /** Into colorTracks.colors; -1 is none. Converter version 5 and later. */
+  colorIndex?: number
+  /** Into colorTracks.textureWeightCombos. Converter version 5 and later. */
+  textureWeightComboIndex?: number
 }
 export interface ModelGeoset {
   submeshIndex: number
@@ -363,6 +367,15 @@ export interface ModelMeta {
   /** Converter version 2 and later. */
   particles?: ParticleEmitterMeta[]
   ribbons?: RibbonEmitterMeta[]
+  /** Converter version 5 and later: tracks that tint and fade texture units. */
+  colorTracks?: ColorTracks
+}
+
+/** M2 colours (rgb 0 to 1, alpha 0 to 1) and texture weights (0 to 1); a texture unit's opacity is its colour's alpha times its weight. */
+export interface ColorTracks {
+  colors?: { rgb: ParticleTrack | null; alpha: ParticleTrack | null }[]
+  textureWeights?: (ParticleTrack | null)[]
+  textureWeightCombos?: number[]
 }
 
 /** An M2Track sampled for Stand or a global sequence: keys are [timeMs, ...value]. */
