@@ -325,6 +325,10 @@ describe('AltrobeBudget', () => {
     })
   })
 
+  test('its CDK custom resource runs on Node 26', () => {
+    budget().allResourcesProperties('AWS::Lambda::Function', { Runtime: 'nodejs26.x' })
+  })
+
   test("past the monthly Bedrock budget, automatically attaches a policy denying bedrock:InvokeModel to the prompt API's role", () => {
     const t = budget()
     t.hasResourceProperties('AWS::Budgets::Budget', {
@@ -391,7 +395,7 @@ describe('the prompt API (AltrobePrompt)', () => {
 
   test('one Lambda, 30 seconds, reserved concurrency 5, on the named role', () => {
     const { prompt } = stacks()
-    prompt.hasResourceProperties('AWS::Lambda::Function', { Timeout: 30, ReservedConcurrentExecutions: 5, Runtime: Match.stringLikeRegexp('^nodejs2[24]') })
+    prompt.hasResourceProperties('AWS::Lambda::Function', { Timeout: 30, ReservedConcurrentExecutions: 5, Runtime: 'nodejs26.x' })
     prompt.hasResourceProperties('AWS::IAM::Role', { RoleName: PROMPT_ROLE_NAME })
   })
 

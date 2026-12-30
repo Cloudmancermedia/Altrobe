@@ -83,7 +83,7 @@ export class PromptApi extends Construct {
       entry: fileURLToPath(new URL('../lambda/prompt/index.ts', import.meta.url)),
       projectRoot: infraDir,
       depsLockFilePath: fileURLToPath(new URL('../package-lock.json', import.meta.url)),
-      runtime: Runtime.NODEJS_24_X,
+      runtime: Runtime.NODEJS_26_X,
       architecture: Architecture.ARM_64,
       memorySize: 256,
       timeout: Duration.seconds(LAMBDA_TIMEOUT_SECONDS),
