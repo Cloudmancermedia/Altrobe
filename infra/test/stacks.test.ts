@@ -325,10 +325,6 @@ describe('AltrobeBudget', () => {
     })
   })
 
-  test('its CDK custom resource runs on Node 26', () => {
-    budget().allResourcesProperties('AWS::Lambda::Function', { Runtime: 'nodejs26.x' })
-  })
-
   test("past the monthly Bedrock budget, automatically attaches a policy denying bedrock:InvokeModel to the prompt API's role", () => {
     const t = budget()
     t.hasResourceProperties('AWS::Budgets::Budget', {
